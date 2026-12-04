@@ -1,0 +1,8 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: {POSTGRES_PASSWORD: bridge, POSTGRES_USER: bridge, POSTGRES_DB: bridge}
+    ports: ["55432:5432"]
+  redis:
+    image: redis:7-alpine
+    ports: ["56379:6379"]
