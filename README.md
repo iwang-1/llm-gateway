@@ -1,4 +1,4 @@
-# llm-bridge
+# llm-gateway
 
 A small LLM gateway in FastAPI. It exposes OpenAI `/v1/chat/completions`, OpenAI `/v1/responses` and Anthropic `/v1/messages`, and routes by model name to an Anthropic or OpenAI-compatible upstream.
 
