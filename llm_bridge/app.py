@@ -66,6 +66,8 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
             raise HTTPException(402, "budget exhausted")
         return key
 
+    oai_headers = {"Authorization": f"Bearer {openai_key}"} if openai_key else {}  # an empty bearer is an illegal header
+
     def ok(r):
         if r.status_code >= 400:
             raise Upstream(r.status_code, r.text, retry_after_s(r.headers.get("retry-after")))
@@ -82,7 +84,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
             out, provider = T.anthropic_to_openai(await post_anthropic(T.openai_to_anthropic(req))), "anthropic"
         else:
             out, provider = ok(await http.post(openai_url + "/v1/chat/completions", json=req, timeout=upstream_timeout,
-                                               headers={"Authorization": f"Bearer {openai_key}"})), "openai"
+                                               headers=oai_headers)), "openai"
         u = out.get("usage", {})
         return out, provider, u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
 
@@ -171,7 +173,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
             want = (req.get("stream_options") or {}).get("include_usage")
             body = {**req, "stream_options": {"include_usage": True}}
             cm = http.stream("POST", openai_url + "/v1/chat/completions", json=body, timeout=upstream_timeout,
-                             headers={"Authorization": f"Bearer {openai_key}"})
+                             headers=oai_headers)
         async with cm as r:
             if r.status_code >= 400:
                 await r.aread()

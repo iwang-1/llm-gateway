@@ -224,3 +224,21 @@ async def test_breaker_all_open_still_tries_primary_and_applies_to_streams(make_
         await chat(c)
         status, h, _ = await stream(c)
         assert h["x-gateway-served-by"] == "claude-b" and h["x-gateway-attempts"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_no_openai_key_sends_no_authorization_header():
+    import httpx
+    from llm_bridge.app import create_app
+    from memstore import MemoryStore
+    seen = []
+
+    async def handle(req):
+        seen.append(req.headers.get("authorization"))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "x"}}], "usage": {}})
+    store = MemoryStore(); await store.create_key("k", "o")
+    app = create_app(store, "http://up", "http://up", openai_key="", http=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gw") as c:
+        assert (await c.post("/v1/chat/completions", headers={"Authorization": "Bearer k"},
+                             json={"model": "gpt-x", "messages": []})).status_code == 200
+    assert seen == [None]
