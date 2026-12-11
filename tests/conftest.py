@@ -1,8 +1,9 @@
-import json, pytest, pytest_asyncio, httpx
+import asyncio, contextlib, json, os, pytest, pytest_asyncio, httpx
 from fastapi import FastAPI, Request, Header
 from fastapi.responses import JSONResponse, StreamingResponse
 from llm_bridge.store import Store
 from llm_bridge.app import create_app
+from memstore import MemoryStore
 
 PG = "postgresql://bridge:bridge@localhost:55432/bridge"
 REDIS = "redis://localhost:56379/0"
@@ -43,17 +44,77 @@ def mock_upstream(calls):
     return m
 
 
-@pytest_asyncio.fixture
-async def env():
+class Flaky:
+    """Transport that wraps the mock upstream and misbehaves on a script: script[model] = ['500', 'timeout', ...],
+    consumed one entry per request for that model; once empty (or 'ok') the request reaches the real mock."""
+
+    def __init__(self, upstream_app, delay=0.0):
+        self.ok = httpx.ASGITransport(app=upstream_app)
+        self.script, self.hits, self.delay = {}, [], delay
+        self.transport = httpx.MockTransport(self.handle)
+
+    async def handle(self, request: httpx.Request):
+        model = json.loads(request.content)["model"]
+        self.hits.append(model)
+        step = (self.script.get(model) or ["ok"]).pop(0) if self.script.get(model) else "ok"
+        if step == "timeout":
+            raise httpx.ReadTimeout("scripted", request=request)
+        if step == "down":
+            raise httpx.ConnectError("scripted", request=request)
+        if step != "ok":
+            return httpx.Response(int(step), json={"error": f"scripted {step}"})
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        return await self.ok.handle_async_request(request)
+
+
+@contextlib.asynccontextmanager
+async def build_env(backend, **app_kw):
+    """Yields (client, store, calls, flaky). backend 'memory' = fakeredis + in-memory usage log (always runnable);
+    'real' = the Redis + Postgres from docker-compose (CI)."""
     calls = []
-    up = mock_upstream(calls)
-    store = Store(REDIS, PG)
+    flaky = Flaky(mock_upstream(calls), delay=app_kw.pop("upstream_delay", 0.0))
+    if backend == "memory":
+        store = MemoryStore()
+    else:
+        store = Store(REDIS, PG)
     await store.start()
-    await store.pg.execute("TRUNCATE usage_log, virtual_keys")
-    await store.r.flushdb()
-    await store.create_key("sk-test", "ivan", rpm=5, budget=1)
-    app = create_app(store, "http://up", "http://up", "ak", "ok", http=httpx.AsyncClient(transport=httpx.ASGITransport(app=up)))
-    real = httpx.AsyncClient
+    if backend == "real":
+        await store.pg.execute("TRUNCATE usage_log, virtual_keys")
+        await store.r.flushdb()
+    await store.create_key("sk-test", "ivan", rpm=app_kw.pop("rpm", 5), budget=1)
+    app = create_app(store, "http://up", "http://up", "ak", "ok", http=httpx.AsyncClient(transport=flaky.transport), **app_kw)
     async with app.router.lifespan_context(app):
-        async with real(transport=httpx.ASGITransport(app=app), base_url="http://gw") as c:
-            yield c, store, calls
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gw") as c:
+            yield c, store, calls, flaky
+
+
+def _backends():
+    return ["memory", "real"] if os.environ.get("REQUIRE_SERVICES") else ["memory", pytest.param("real", marks=pytest.mark.real)]
+
+
+@pytest_asyncio.fixture(params=_backends())
+async def env(request):
+    async with _guard(request.param, build_env(request.param)) as (c, store, calls, _):
+        yield c, store, calls
+
+
+@pytest_asyncio.fixture(params=_backends())
+async def make_env(request):
+    """Factory for tests that need custom gateway settings: `async with make_env(fallbacks=...) as (c, store, calls, flaky)`."""
+    return lambda **kw: _guard(request.param, build_env(request.param, **kw))
+
+
+@contextlib.asynccontextmanager
+async def _guard(backend, cm):
+    """Without REQUIRE_SERVICES, skip the real-service variant when Redis/Postgres are not reachable. In CI it must fail."""
+    try:
+        ctx = await cm.__aenter__()
+    except Exception as e:
+        if backend == "real" and not os.environ.get("REQUIRE_SERVICES"):
+            pytest.skip(f"redis/postgres not reachable: {type(e).__name__}")
+        raise
+    try:
+        yield ctx
+    finally:
+        await cm.__aexit__(None, None, None)

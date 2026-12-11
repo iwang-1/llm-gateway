@@ -11,7 +11,26 @@ CREATE TABLE IF NOT EXISTS usage_log (
   id bigserial PRIMARY KEY, key_hash text NOT NULL, model text NOT NULL, provider text NOT NULL,
   prompt_tokens int NOT NULL, completion_tokens int NOT NULL, cost_usd numeric NOT NULL,
   latency_ms int NOT NULL, ts timestamptz NOT NULL DEFAULT now());
+ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS served_model text;  -- model that actually answered (differs from model after a fallback)
+ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS cache text;         -- 'hit' | 'miss' | NULL (not cacheable or bypassed)
+CREATE INDEX IF NOT EXISTS usage_log_key ON usage_log(key_hash);
 """
+
+SUMMARY_SQL = """
+SELECT v.owner, u.key_hash, u.model, count(*), COALESCE(sum(prompt_tokens),0), COALESCE(sum(completion_tokens),0),
+  COALESCE(sum(cost_usd),0), percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms),
+  percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms),
+  count(*) FILTER (WHERE cache='hit'), count(*) FILTER (WHERE cache='miss'),
+  count(*) FILTER (WHERE served_model IS NOT NULL AND served_model <> u.model)
+FROM usage_log u LEFT JOIN virtual_keys v USING (key_hash)
+WHERE (%s::text IS NULL OR u.key_hash = %s) GROUP BY v.owner, u.key_hash, u.model ORDER BY u.key_hash, u.model"""
+
+
+def summary_row(owner, key_hash, model, n, pin, pout, usd, p50, p95, hits, misses, fallbacks) -> dict:
+    return {"owner": owner, "key": key_hash[:12], "model": model, "requests": n,
+            "prompt_tokens": int(pin), "completion_tokens": int(pout), "cost_usd": float(usd),
+            "p50_latency_ms": float(p50), "p95_latency_ms": float(p95), "cache_hits": hits, "cache_misses": misses,
+            "cache_hit_rate": hits / (hits + misses) if hits + misses else None, "fallbacks": fallbacks}
 # $ per 1M tokens (in, out); illustrative table, override via PRICES
 PRICES = {"claude": (3.0, 15.0), "gpt": (2.5, 10.0)}
 
@@ -61,10 +80,27 @@ class Store:
             n, _ = await p.execute()
         return n <= rpm
 
-    async def log_usage(self, key, model, provider, pin, pout, latency_ms):
-        await self.pg.execute("INSERT INTO usage_log(key_hash,model,provider,prompt_tokens,completion_tokens,cost_usd,latency_ms)"
-                              " VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                              (hash_key(key), model, provider, pin, pout, cost(model, pin, pout), latency_ms))
+    async def log_usage(self, key, model, provider, pin, pout, latency_ms, served_model=None, cache=None):
+        """model = what the client asked for; served_model = what answered (priced). Cache hits pass 0 tokens."""
+        served_model = served_model or model
+        await self.pg.execute("INSERT INTO usage_log(key_hash,model,provider,prompt_tokens,completion_tokens,cost_usd,"
+                              "latency_ms,served_model,cache) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                              (hash_key(key), model, provider, pin, pout, cost(served_model, pin, pout), latency_ms,
+                               served_model, cache))
+
+    async def usage_summary(self, key=None) -> list[dict]:
+        """Per (virtual key, requested model) totals; key=None means every key."""
+        kh = hash_key(key) if key else None
+        cur = await self.pg.execute(SUMMARY_SQL, (kh, kh))
+        return [summary_row(*r) for r in await cur.fetchall()]
+
+    # exact-match response cache (values are JSON)
+    async def cache_get(self, k):
+        v = await self.r.get(k)
+        return json.loads(v) if v else None
+
+    async def cache_set(self, k, value, ttl):
+        await self.r.set(k, json.dumps(value), ex=ttl)
 
     # Responses API session state for providers with no server-side conversations
     async def save_session(self, rid, messages, ttl=3600):

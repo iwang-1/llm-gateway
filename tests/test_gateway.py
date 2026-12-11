@@ -72,9 +72,9 @@ async def test_rate_limit_and_usage_logging(env):
     codes = [(await c.post("/v1/chat/completions", headers=H, json={"model": "gpt-4o",
               "messages": [{"role": "user", "content": "q"}]})).status_code for _ in range(7)]
     assert codes == [200] * 5 + [429] * 2
-    cur = await store.pg.execute("SELECT count(*), sum(prompt_tokens), sum(cost_usd) FROM usage_log")
-    n, ptok, usd = await cur.fetchone()
-    assert n == 5 and ptok == 50 and float(usd) > 0
+    rows = await store.usage_summary()
+    n, ptok, usd = sum(r["requests"] for r in rows), sum(r["prompt_tokens"] for r in rows), sum(r["cost_usd"] for r in rows)
+    assert n == 5 and ptok == 50 and usd > 0
     assert (await c.post("/v1/chat/completions", json={"model": "gpt-4o", "messages": []})).status_code == 401
 
 

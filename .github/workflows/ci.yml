@@ -3,11 +3,13 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      REQUIRE_SERVICES: "1"   # the Redis/Postgres variants must run, not skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: docker compose up -d --wait
-      - run: pip install fastapi uvicorn httpx 'redis>=5' 'psycopg[binary]' pytest pytest-asyncio
-      - run: python -m pytest
+      - run: pip install fastapi uvicorn httpx 'redis>=5' 'psycopg[binary]' pytest pytest-asyncio fakeredis
+      - run: python -m pytest -v
