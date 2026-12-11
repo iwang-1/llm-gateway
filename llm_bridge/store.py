@@ -21,7 +21,7 @@ SELECT v.owner, u.key_hash, u.model, count(*), COALESCE(sum(prompt_tokens),0), C
   COALESCE(sum(cost_usd),0), percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms),
   percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms),
   count(*) FILTER (WHERE cache='hit'), count(*) FILTER (WHERE cache='miss'),
-  count(*) FILTER (WHERE served_model IS NOT NULL AND served_model <> u.model)
+  count(*) FILTER (WHERE served_model <> u.model AND cache IS DISTINCT FROM 'hit')
 FROM usage_log u LEFT JOIN virtual_keys v USING (key_hash)
 WHERE (%s::text IS NULL OR u.key_hash = %s) GROUP BY v.owner, u.key_hash, u.model ORDER BY u.key_hash, u.model"""
 

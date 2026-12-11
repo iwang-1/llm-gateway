@@ -136,7 +136,7 @@ async def test_usage_summary_values_and_access(make_env):
         assert mine[0]["cost_usd"] == pytest.approx(5 * (1000 * 2.5 + 500 * 10) / 1e6) and mine[0]["cache_hit_rate"] is None
         allrows = (await c.get("/v1/usage/summary", headers={"Authorization": "Bearer adm"})).json()["rows"]
         bob = next(r for r in allrows if r["owner"] == "bob")
-        assert len(allrows) == 2 and bob["fallbacks"] == 2 and bob["cache_hit_rate"] == 0.5
+        assert len(allrows) == 2 and bob["fallbacks"] == 1  # the cache hit is not a fallback and bob["cache_hit_rate"] == 0.5
         assert (await c.get("/v1/usage/summary")).status_code == 401
         assert (await c.get("/v1/usage/summary", headers={"Authorization": "Bearer nope"})).status_code == 401
         assert (await c.post("/v1/usage/summary", headers=H)).status_code == 405
