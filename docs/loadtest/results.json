@@ -1,0 +1,991 @@
+{
+  "meta": {
+    "date": "2026-12-11",
+    "requests": 2000,
+    "concurrency": 32,
+    "repeats": 3,
+    "loadavg_start": [
+      37.2744140625,
+      23.86474609375,
+      13.822265625
+    ],
+    "upstream_latency_ms": 50,
+    "python": "3.13.9",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "cpus": 14,
+    "gateway": "1 uvicorn worker",
+    "redis": "7-alpine (docker)",
+    "postgres": "16-alpine (docker)",
+    "git_commit": "c36d9b7",
+    "loadavg_end": [
+      9.51806640625,
+      16.15771484375,
+      12.91064453125
+    ]
+  },
+  "results": [
+    {
+      "scenario": "baseline (no fallback, no cache)",
+      "runs": [
+        {
+          "scenario": "baseline (no fallback, no cache)",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.038,
+          "throughput_rps": 331.3,
+          "latency_ms": {
+            "p50": 66.7,
+            "p95": 218.3,
+            "p99": 402.4,
+            "max": 765.8
+          },
+          "errors": 500,
+          "error_rate": 0.25,
+          "status_codes": {
+            "200": 1500,
+            "503": 500
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000
+          },
+          "upstream_calls_total": 2000,
+          "gateway_summary": {
+            "requests": 1500,
+            "fallbacks": 0,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {}
+        },
+        {
+          "scenario": "baseline (no fallback, no cache)",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 7.413,
+          "throughput_rps": 269.8,
+          "latency_ms": {
+            "p50": 85.2,
+            "p95": 333.3,
+            "p99": 513.2,
+            "max": 828.7
+          },
+          "errors": 500,
+          "error_rate": 0.25,
+          "status_codes": {
+            "200": 1500,
+            "503": 500
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000
+          },
+          "upstream_calls_total": 2000,
+          "gateway_summary": {
+            "requests": 1500,
+            "fallbacks": 0,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {}
+        },
+        {
+          "scenario": "baseline (no fallback, no cache)",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 7.906,
+          "throughput_rps": 253.0,
+          "latency_ms": {
+            "p50": 70.5,
+            "p95": 394.1,
+            "p99": 720.2,
+            "max": 1883.9
+          },
+          "errors": 500,
+          "error_rate": 0.25,
+          "status_codes": {
+            "200": 1500,
+            "503": 500
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000
+          },
+          "upstream_calls_total": 2000,
+          "gateway_summary": {
+            "requests": 1500,
+            "fallbacks": 0,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {}
+        }
+      ],
+      "median": {
+        "throughput_rps": 269.8,
+        "throughput_rps_range": [
+          253.0,
+          331.3
+        ],
+        "p50": 70.5,
+        "p95": 333.3,
+        "p99": 513.2,
+        "error_rate": 0.25,
+        "upstream_calls_total": 2000,
+        "fallbacks": 0,
+        "cache_hits": 0
+      }
+    },
+    {
+      "scenario": "fallback",
+      "runs": [
+        {
+          "scenario": "fallback",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 24.535,
+          "throughput_rps": 81.5,
+          "latency_ms": {
+            "p50": 285.6,
+            "p95": 1163.3,
+            "p99": 1753.7,
+            "max": 2540.5
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 500
+          },
+          "upstream_calls_total": 2500,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 500,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        },
+        {
+          "scenario": "fallback",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 18.123,
+          "throughput_rps": 110.4,
+          "latency_ms": {
+            "p50": 198.3,
+            "p95": 786.0,
+            "p99": 1305.8,
+            "max": 1779.3
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 500
+          },
+          "upstream_calls_total": 2500,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 500,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        },
+        {
+          "scenario": "fallback",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 5.368,
+          "throughput_rps": 372.6,
+          "latency_ms": {
+            "p50": 56.7,
+            "p95": 156.9,
+            "p99": 303.9,
+            "max": 503.8
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 500
+          },
+          "upstream_calls_total": 2500,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 500,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        }
+      ],
+      "median": {
+        "throughput_rps": 110.4,
+        "throughput_rps_range": [
+          81.5,
+          372.6
+        ],
+        "p50": 198.3,
+        "p95": 786.0,
+        "p99": 1305.8,
+        "error_rate": 0.0,
+        "upstream_calls_total": 2500,
+        "fallbacks": 500,
+        "cache_hits": 0
+      }
+    },
+    {
+      "scenario": "cache",
+      "runs": [
+        {
+          "scenario": "cache",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.061,
+          "throughput_rps": 330.0,
+          "latency_ms": {
+            "p50": 52.9,
+            "p95": 337.5,
+            "p99": 622.8,
+            "max": 1204.6
+          },
+          "errors": 66,
+          "error_rate": 0.033,
+          "status_codes": {
+            "200": 1934,
+            "503": 66
+          },
+          "upstream_calls": {
+            "gpt-primary": 266
+          },
+          "upstream_calls_total": 266,
+          "gateway_summary": {
+            "requests": 1934,
+            "fallbacks": 0,
+            "cache_hits": 1734,
+            "cache_misses": 200
+          },
+          "gateway_env": {
+            "CACHE_TTL": "300"
+          }
+        },
+        {
+          "scenario": "cache",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.512,
+          "throughput_rps": 307.1,
+          "latency_ms": {
+            "p50": 55.7,
+            "p95": 380.5,
+            "p99": 637.9,
+            "max": 1252.2
+          },
+          "errors": 66,
+          "error_rate": 0.033,
+          "status_codes": {
+            "200": 1934,
+            "503": 66
+          },
+          "upstream_calls": {
+            "gpt-primary": 266
+          },
+          "upstream_calls_total": 266,
+          "gateway_summary": {
+            "requests": 1934,
+            "fallbacks": 0,
+            "cache_hits": 1734,
+            "cache_misses": 200
+          },
+          "gateway_env": {
+            "CACHE_TTL": "300"
+          }
+        },
+        {
+          "scenario": "cache",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.397,
+          "throughput_rps": 312.6,
+          "latency_ms": {
+            "p50": 55.3,
+            "p95": 370.2,
+            "p99": 748.8,
+            "max": 1320.8
+          },
+          "errors": 66,
+          "error_rate": 0.033,
+          "status_codes": {
+            "200": 1934,
+            "503": 66
+          },
+          "upstream_calls": {
+            "gpt-primary": 266
+          },
+          "upstream_calls_total": 266,
+          "gateway_summary": {
+            "requests": 1934,
+            "fallbacks": 0,
+            "cache_hits": 1734,
+            "cache_misses": 200
+          },
+          "gateway_env": {
+            "CACHE_TTL": "300"
+          }
+        }
+      ],
+      "median": {
+        "throughput_rps": 312.6,
+        "throughput_rps_range": [
+          307.1,
+          330.0
+        ],
+        "p50": 55.3,
+        "p95": 370.2,
+        "p99": 637.9,
+        "error_rate": 0.033,
+        "upstream_calls_total": 266,
+        "fallbacks": 0,
+        "cache_hits": 1734
+      }
+    },
+    {
+      "scenario": "fallback + cache",
+      "runs": [
+        {
+          "scenario": "fallback + cache",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.375,
+          "throughput_rps": 313.7,
+          "latency_ms": {
+            "p50": 56.3,
+            "p95": 342.4,
+            "p99": 609.4,
+            "max": 1218.2
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 200,
+            "gpt-backup": 50
+          },
+          "upstream_calls_total": 250,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 50,
+            "cache_hits": 1800,
+            "cache_misses": 200
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}",
+            "CACHE_TTL": "300"
+          }
+        },
+        {
+          "scenario": "fallback + cache",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.82,
+          "throughput_rps": 293.3,
+          "latency_ms": {
+            "p50": 56.6,
+            "p95": 365.1,
+            "p99": 737.1,
+            "max": 1230.8
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 200,
+            "gpt-backup": 50
+          },
+          "upstream_calls_total": 250,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 50,
+            "cache_hits": 1800,
+            "cache_misses": 200
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}",
+            "CACHE_TTL": "300"
+          }
+        },
+        {
+          "scenario": "fallback + cache",
+          "workload": "chat",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.588,
+          "throughput_rps": 303.6,
+          "latency_ms": {
+            "p50": 56.2,
+            "p95": 367.9,
+            "p99": 611.9,
+            "max": 1199.7
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 200,
+            "gpt-backup": 50
+          },
+          "upstream_calls_total": 250,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 50,
+            "cache_hits": 1800,
+            "cache_misses": 200
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}",
+            "CACHE_TTL": "300"
+          }
+        }
+      ],
+      "median": {
+        "throughput_rps": 303.6,
+        "throughput_rps_range": [
+          293.3,
+          313.7
+        ],
+        "p50": 56.3,
+        "p95": 365.1,
+        "p99": 611.9,
+        "error_rate": 0.0,
+        "upstream_calls_total": 250,
+        "fallbacks": 50,
+        "cache_hits": 1800
+      }
+    },
+    {
+      "scenario": "stream, no fallback",
+      "runs": [
+        {
+          "scenario": "stream, no fallback",
+          "workload": "stream",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 4.791,
+          "throughput_rps": 417.4,
+          "latency_ms": {
+            "p50": 65.2,
+            "p95": 141.7,
+            "p99": 326.3,
+            "max": 522.5
+          },
+          "errors": 500,
+          "error_rate": 0.25,
+          "status_codes": {
+            "200": 1500,
+            "503": 500
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000
+          },
+          "upstream_calls_total": 2000,
+          "gateway_summary": {
+            "requests": 1500,
+            "fallbacks": 0,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {}
+        },
+        {
+          "scenario": "stream, no fallback",
+          "workload": "stream",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 5.089,
+          "throughput_rps": 393.0,
+          "latency_ms": {
+            "p50": 65.3,
+            "p95": 161.5,
+            "p99": 351.2,
+            "max": 570.3
+          },
+          "errors": 500,
+          "error_rate": 0.25,
+          "status_codes": {
+            "200": 1500,
+            "503": 500
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000
+          },
+          "upstream_calls_total": 2000,
+          "gateway_summary": {
+            "requests": 1500,
+            "fallbacks": 0,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {}
+        },
+        {
+          "scenario": "stream, no fallback",
+          "workload": "stream",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 5.053,
+          "throughput_rps": 395.8,
+          "latency_ms": {
+            "p50": 65.6,
+            "p95": 170.6,
+            "p99": 308.3,
+            "max": 519.8
+          },
+          "errors": 500,
+          "error_rate": 0.25,
+          "status_codes": {
+            "200": 1500,
+            "503": 500
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000
+          },
+          "upstream_calls_total": 2000,
+          "gateway_summary": {
+            "requests": 1500,
+            "fallbacks": 0,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {}
+        }
+      ],
+      "median": {
+        "throughput_rps": 395.8,
+        "throughput_rps_range": [
+          393.0,
+          417.4
+        ],
+        "p50": 65.3,
+        "p95": 161.5,
+        "p99": 326.3,
+        "error_rate": 0.25,
+        "upstream_calls_total": 2000,
+        "fallbacks": 0,
+        "cache_hits": 0
+      }
+    },
+    {
+      "scenario": "stream, fallback",
+      "runs": [
+        {
+          "scenario": "stream, fallback",
+          "workload": "stream",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.661,
+          "throughput_rps": 300.3,
+          "latency_ms": {
+            "p50": 67.6,
+            "p95": 254.0,
+            "p99": 385.7,
+            "max": 463.4
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 500
+          },
+          "upstream_calls_total": 2500,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 500,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        },
+        {
+          "scenario": "stream, fallback",
+          "workload": "stream",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 5.617,
+          "throughput_rps": 356.1,
+          "latency_ms": {
+            "p50": 67.1,
+            "p95": 161.2,
+            "p99": 171.2,
+            "max": 269.0
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 500
+          },
+          "upstream_calls_total": 2500,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 500,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        },
+        {
+          "scenario": "stream, fallback",
+          "workload": "stream",
+          "primary_failure_rate": 0.25,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 5.919,
+          "throughput_rps": 337.9,
+          "latency_ms": {
+            "p50": 67.1,
+            "p95": 165.1,
+            "p99": 288.6,
+            "max": 435.0
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 500
+          },
+          "upstream_calls_total": 2500,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 500,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        }
+      ],
+      "median": {
+        "throughput_rps": 337.9,
+        "throughput_rps_range": [
+          300.3,
+          356.1
+        ],
+        "p50": 67.1,
+        "p95": 165.1,
+        "p99": 288.6,
+        "error_rate": 0.0,
+        "upstream_calls_total": 2500,
+        "fallbacks": 500,
+        "cache_hits": 0
+      }
+    },
+    {
+      "scenario": "primary down, fallback",
+      "runs": [
+        {
+          "scenario": "primary down, fallback",
+          "workload": "chat",
+          "primary_failure_rate": 1.0,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 9.232,
+          "throughput_rps": 216.6,
+          "latency_ms": {
+            "p50": 137.1,
+            "p95": 201.9,
+            "p99": 463.2,
+            "max": 899.3
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 2000
+          },
+          "upstream_calls_total": 4000,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 2000,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        },
+        {
+          "scenario": "primary down, fallback",
+          "workload": "chat",
+          "primary_failure_rate": 1.0,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 11.253,
+          "throughput_rps": 177.7,
+          "latency_ms": {
+            "p50": 143.4,
+            "p95": 396.1,
+            "p99": 687.4,
+            "max": 1165.3
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 2000
+          },
+          "upstream_calls_total": 4000,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 2000,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        },
+        {
+          "scenario": "primary down, fallback",
+          "workload": "chat",
+          "primary_failure_rate": 1.0,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 11.261,
+          "throughput_rps": 177.6,
+          "latency_ms": {
+            "p50": 145.3,
+            "p95": 376.6,
+            "p99": 483.8,
+            "max": 863.7
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 2000,
+            "gpt-backup": 2000
+          },
+          "upstream_calls_total": 4000,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 2000,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}"
+          }
+        }
+      ],
+      "median": {
+        "throughput_rps": 177.7,
+        "throughput_rps_range": [
+          177.6,
+          216.6
+        ],
+        "p50": 143.4,
+        "p95": 376.6,
+        "p99": 483.8,
+        "error_rate": 0.0,
+        "upstream_calls_total": 4000,
+        "fallbacks": 2000,
+        "cache_hits": 0
+      }
+    },
+    {
+      "scenario": "primary down, fallback + breaker",
+      "runs": [
+        {
+          "scenario": "primary down, fallback + breaker",
+          "workload": "chat",
+          "primary_failure_rate": 1.0,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 6.187,
+          "throughput_rps": 323.3,
+          "latency_ms": {
+            "p50": 60.4,
+            "p95": 287.8,
+            "p99": 468.4,
+            "max": 925.3
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 32,
+            "gpt-backup": 2000
+          },
+          "upstream_calls_total": 2032,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 2000,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}",
+            "BREAKER_THRESHOLD": "5"
+          }
+        },
+        {
+          "scenario": "primary down, fallback + breaker",
+          "workload": "chat",
+          "primary_failure_rate": 1.0,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 4.616,
+          "throughput_rps": 433.3,
+          "latency_ms": {
+            "p50": 61.2,
+            "p95": 129.1,
+            "p99": 300.5,
+            "max": 449.7
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 32,
+            "gpt-backup": 2000
+          },
+          "upstream_calls_total": 2032,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 2000,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}",
+            "BREAKER_THRESHOLD": "5"
+          }
+        },
+        {
+          "scenario": "primary down, fallback + breaker",
+          "workload": "chat",
+          "primary_failure_rate": 1.0,
+          "requests": 2000,
+          "concurrency": 32,
+          "duration_s": 4.57,
+          "throughput_rps": 437.7,
+          "latency_ms": {
+            "p50": 61.0,
+            "p95": 158.2,
+            "p99": 247.7,
+            "max": 300.8
+          },
+          "errors": 0,
+          "error_rate": 0.0,
+          "status_codes": {
+            "200": 2000
+          },
+          "upstream_calls": {
+            "gpt-primary": 32,
+            "gpt-backup": 2000
+          },
+          "upstream_calls_total": 2032,
+          "gateway_summary": {
+            "requests": 2000,
+            "fallbacks": 2000,
+            "cache_hits": 0,
+            "cache_misses": 0
+          },
+          "gateway_env": {
+            "FALLBACKS": "{\"gpt-primary\": [\"gpt-backup\"]}",
+            "BREAKER_THRESHOLD": "5"
+          }
+        }
+      ],
+      "median": {
+        "throughput_rps": 433.3,
+        "throughput_rps_range": [
+          323.3,
+          437.7
+        ],
+        "p50": 61.0,
+        "p95": 158.2,
+        "p99": 300.5,
+        "error_rate": 0.0,
+        "upstream_calls_total": 2032,
+        "fallbacks": 2000,
+        "cache_hits": 0
+      }
+    }
+  ]
+}
