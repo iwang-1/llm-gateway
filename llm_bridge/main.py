@@ -8,7 +8,8 @@ from .store import Store
 def build_app(env=os.environ):
     g = env.get
     return create_app(
-        Store(g("REDIS_URL", "redis://localhost:56379/0"), g("DATABASE_URL", "postgresql://bridge:bridge@localhost:55432/bridge")),
+        Store(g("REDIS_URL", "redis://localhost:56379/0"), g("DATABASE_URL", "postgresql://bridge:bridge@localhost:55432/bridge"),
+              int(g("PG_POOL_SIZE", "10"))),
         g("ANTHROPIC_BASE_URL", "https://api.anthropic.com"), g("OPENAI_BASE_URL", "https://api.openai.com"),
         g("ANTHROPIC_API_KEY", ""), g("OPENAI_API_KEY", ""),
         http=httpx.AsyncClient(timeout=60, limits=httpx.Limits(max_connections=int(g("MAX_UPSTREAM_CONNECTIONS", "200")))),

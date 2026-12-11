@@ -1,6 +1,6 @@
 """Redis: Responses sessions + fixed-window rate limits. Postgres: virtual keys + usage/spend log."""
 import json, time, hashlib
-import psycopg
+from psycopg_pool import AsyncConnectionPool
 import redis.asyncio as aioredis
 
 SCHEMA = """
@@ -60,32 +60,36 @@ def cost(model: str, pin: int, pout: int) -> float:
 
 
 class Store:
-    def __init__(self, redis_url, pg_dsn):
+    def __init__(self, redis_url, pg_dsn, pg_pool=10):
         self.r = aioredis.from_url(redis_url, decode_responses=True)
-        self.pg_dsn = pg_dsn
-        self.pg = None
+        self.pool = AsyncConnectionPool(pg_dsn, min_size=1, max_size=pg_pool, open=False, kwargs={"autocommit": True})
+
+    async def sql(self, query, params=()):
+        """Run one statement on a pooled connection; returns all rows for a SELECT, else None."""
+        async with self.pool.connection() as c:
+            cur = await c.execute(query, params)
+            return await cur.fetchall() if cur.description else None
 
     async def start(self):
-        self.pg = await psycopg.AsyncConnection.connect(self.pg_dsn, autocommit=True)
-        await self.pg.execute(SCHEMA)
+        await self.pool.open(wait=True)
+        await self.sql(SCHEMA)
 
     async def close(self):
         await self.r.aclose()
-        await self.pg.close()
+        await self.pool.close()
 
     async def create_key(self, key, owner, rpm=60, budget=10):
-        await self.pg.execute("INSERT INTO virtual_keys(key_hash,owner,rpm_limit,budget_usd) VALUES (%s,%s,%s,%s) "
+        await self.sql("INSERT INTO virtual_keys(key_hash,owner,rpm_limit,budget_usd) VALUES (%s,%s,%s,%s) "
                               "ON CONFLICT (key_hash) DO UPDATE SET rpm_limit=%s, budget_usd=%s",
                               (hash_key(key), owner, rpm, budget, rpm, budget))
 
     async def lookup_key(self, key):
-        cur = await self.pg.execute("SELECT owner,rpm_limit,budget_usd FROM virtual_keys WHERE key_hash=%s",
-                                    (hash_key(key),))
-        return await cur.fetchone()
+        rows = await self.sql("SELECT owner,rpm_limit,budget_usd FROM virtual_keys WHERE key_hash=%s", (hash_key(key),))
+        return rows[0] if rows else None
 
     async def spent(self, key):
-        cur = await self.pg.execute("SELECT COALESCE(sum(cost_usd),0) FROM usage_log WHERE key_hash=%s", (hash_key(key),))
-        return float((await cur.fetchone())[0])
+        rows = await self.sql("SELECT COALESCE(sum(cost_usd),0) FROM usage_log WHERE key_hash=%s", (hash_key(key),))
+        return float(rows[0][0])
 
     async def allow(self, key, rpm) -> bool:
         """Fixed 60s window; INCR+EXPIRE in one pipeline so a crash can't leave a counter without TTL."""
@@ -98,7 +102,7 @@ class Store:
     async def log_usage(self, key, model, provider, pin, pout, latency_ms, served_model=None, cache=None, ts=None):
         """model = what the client asked for; served_model = what answered (priced). Cache hits pass 0 tokens."""
         served_model = served_model or model
-        await self.pg.execute("INSERT INTO usage_log(key_hash,model,provider,prompt_tokens,completion_tokens,cost_usd,"
+        await self.sql("INSERT INTO usage_log(key_hash,model,provider,prompt_tokens,completion_tokens,cost_usd,"
                               "latency_ms,served_model,cache,ts) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,COALESCE(%s, now()))",
                               (hash_key(key), model, provider, pin, pout, cost(served_model, pin, pout), latency_ms,
                                served_model, cache, ts))
@@ -106,8 +110,7 @@ class Store:
     async def usage_summary(self, key=None, since=None, until=None) -> list[dict]:
         """Per (virtual key, requested model) totals; key=None means every key. since inclusive, until exclusive (datetimes)."""
         kh = hash_key(key) if key else None
-        cur = await self.pg.execute(SUMMARY_SQL, (kh, kh, since, since, until, until))
-        return [summary_row(*r) for r in await cur.fetchall()]
+        return [summary_row(*r) for r in await self.sql(SUMMARY_SQL, (kh, kh, since, since, until, until))]
 
     # per-model circuit breaker (shared across workers through Redis)
     async def breaker_open(self, model) -> bool:

@@ -11,5 +11,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: docker compose up -d --wait
-      - run: pip install fastapi uvicorn httpx 'redis>=5' 'psycopg[binary]' pytest pytest-asyncio fakeredis
+      - run: pip install fastapi uvicorn httpx 'redis>=5' 'psycopg[binary,pool]' pytest pytest-asyncio fakeredis
       - run: python -m pytest -v

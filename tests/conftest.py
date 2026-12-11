@@ -102,7 +102,7 @@ async def build_env(backend, **app_kw):
         store = Store(REDIS, PG)
     await store.start()
     if backend == "real":
-        await store.pg.execute("TRUNCATE usage_log, virtual_keys")
+        await store.sql("TRUNCATE usage_log, virtual_keys")
         await store.r.flushdb()
     await store.create_key("sk-test", "ivan", rpm=app_kw.pop("rpm", 5), budget=1)
     app = create_app(store, "http://up", "http://up", "ak", "ok", http=httpx.AsyncClient(transport=flaky.transport), **app_kw)
