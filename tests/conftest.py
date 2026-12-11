@@ -38,10 +38,29 @@ def mock_upstream(calls):
     @m.post("/v1/chat/completions")
     async def oai(req: Request):
         b = await req.json(); calls.append(("openai", b))
+        if b.get("stream"):
+            async def gen():
+                for d in ({"content": "hello"}, {"content": " world"}):
+                    yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": d, "finish_reason": None}]}) + "\n\n"
+                yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}) + "\n\n"
+                yield "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}) + "\n\n"
+                yield "data: [DONE]\n\n"
+            return StreamingResponse(gen(), media_type="text/event-stream")
         return {"id": "c1", "model": b["model"], "choices": [{"index": 0, "finish_reason": "stop",
                 "message": {"role": "assistant", "content": "hi from openai"}}],
                 "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}
     return m
+
+
+class Cut(httpx.AsyncByteStream):
+    def __init__(self, model): self.model = model
+
+    async def __aiter__(self):
+        if self.model.startswith("claude"):
+            yield b'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}}\n\n'
+        else:
+            yield b'data: {"choices":[{"index":0,"delta":{"content":"hel"},"finish_reason":null}]}\n\n'
+        raise httpx.ReadError("scripted cut")
 
 
 class Flaky:
@@ -61,8 +80,11 @@ class Flaky:
             raise httpx.ReadTimeout("scripted", request=request)
         if step == "down":
             raise httpx.ConnectError("scripted", request=request)
-        if step != "ok":
-            return httpx.Response(int(step), json={"error": f"scripted {step}"})
+        if step == "cut":  # 200 and one good chunk, then the connection dies
+            return httpx.Response(200, stream=Cut(model))
+        if step != "ok":  # "429:2" = status 429 with Retry-After: 2
+            status, _, ra = step.partition(":")
+            return httpx.Response(int(status), json={"error": f"scripted {step}"}, headers={"retry-after": ra} if ra else {})
         if self.delay:
             await asyncio.sleep(self.delay)
         return await self.ok.handle_async_request(request)

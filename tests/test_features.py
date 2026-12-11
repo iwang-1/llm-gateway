@@ -140,3 +140,24 @@ async def test_usage_summary_values_and_access(make_env):
         assert (await c.get("/v1/usage/summary")).status_code == 401
         assert (await c.get("/v1/usage/summary", headers={"Authorization": "Bearer nope"})).status_code == 401
         assert (await c.post("/v1/usage/summary", headers=H)).status_code == 405
+
+
+@pytest.mark.asyncio
+async def test_usage_summary_date_filter_and_latency_histogram(make_env):
+    from datetime import datetime, timezone
+    d = lambda day: datetime(2026, 1, day, 12, tzinfo=timezone.utc)
+    async with make_env() as (c, store, _, _):
+        for day, ms in ((1, 5), (2, 10), (2, 11), (3, 300), (4, 5000)):
+            await store.log_usage("sk-test", "gpt-4o", "openai", 10, 5, ms, ts=d(day))
+        rows = lambda **q: c.get("/v1/usage/summary", headers=H, params=q)
+        (r,) = (await rows()).json()["rows"]
+        assert r["requests"] == 5
+        assert list(r["latency_histogram_ms"].items()) == [("<=10", 2), ("<=25", 1), ("<=50", 0), ("<=100", 0),
+                                                           ("<=250", 0), ("<=500", 1), ("<=1000", 0), ("<=2500", 0), (">2500", 1)]
+        (r,) = (await rows(since="2026-01-02", until="2026-01-04")).json()["rows"]   # since inclusive, until exclusive
+        assert r["requests"] == 3 and sum(r["latency_histogram_ms"].values()) == 3
+        (r,) = (await rows(since="2026-01-03T12:00:00Z")).json()["rows"]
+        assert r["requests"] == 2 and r["cost_usd"] == pytest.approx(2 * (10 * 2.5 + 5 * 10) / 1e6)
+        assert (await rows(until="2026-01-01")).json()["rows"] == []
+        assert (await rows(since="yesterday")).status_code == 400
+        assert (await rows(since="2026-01-02T00:00:00+00:00", until="2026-01-03")).json()["rows"][0]["requests"] == 2

@@ -16,21 +16,36 @@ ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS cache text;         -- 'hit' | 'm
 CREATE INDEX IF NOT EXISTS usage_log_key ON usage_log(key_hash);
 """
 
-SUMMARY_SQL = """
+BOUNDS = (10, 25, 50, 100, 250, 500, 1000, 2500)  # latency histogram bucket upper bounds, ms; one more bucket above the last
+HIST_SQL = "array[" + ",".join(
+    f"count(*) FILTER (WHERE latency_ms > {lo} AND latency_ms <= {hi})" for lo, hi in zip((-1,) + BOUNDS, BOUNDS)
+) + f",count(*) FILTER (WHERE latency_ms > {BOUNDS[-1]})]"
+
+SUMMARY_SQL = f"""
 SELECT v.owner, u.key_hash, u.model, count(*), COALESCE(sum(prompt_tokens),0), COALESCE(sum(completion_tokens),0),
   COALESCE(sum(cost_usd),0), percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms),
   percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms),
   count(*) FILTER (WHERE cache='hit'), count(*) FILTER (WHERE cache='miss'),
-  count(*) FILTER (WHERE served_model <> u.model AND cache IS DISTINCT FROM 'hit')
+  count(*) FILTER (WHERE served_model <> u.model AND cache IS DISTINCT FROM 'hit'), {HIST_SQL}
 FROM usage_log u LEFT JOIN virtual_keys v USING (key_hash)
-WHERE (%s::text IS NULL OR u.key_hash = %s) GROUP BY v.owner, u.key_hash, u.model ORDER BY u.key_hash, u.model"""
+WHERE (%s::text IS NULL OR u.key_hash = %s) AND (%s::timestamptz IS NULL OR u.ts >= %s)
+  AND (%s::timestamptz IS NULL OR u.ts < %s)
+GROUP BY v.owner, u.key_hash, u.model ORDER BY u.key_hash, u.model"""
 
 
-def summary_row(owner, key_hash, model, n, pin, pout, usd, p50, p95, hits, misses, fallbacks) -> dict:
+def hist(ms) -> list[int]:
+    """Same buckets as HIST_SQL, for the in-memory store."""
+    edges = (-1,) + BOUNDS + (float("inf"),)
+    return [sum(lo < x <= hi for x in ms) for lo, hi in zip(edges, edges[1:])]
+
+
+def summary_row(owner, key_hash, model, n, pin, pout, usd, p50, p95, hits, misses, fallbacks, buckets) -> dict:
+    labels = [f"<={b}" for b in BOUNDS] + [f">{BOUNDS[-1]}"]
     return {"owner": owner, "key": key_hash[:12], "model": model, "requests": n,
             "prompt_tokens": int(pin), "completion_tokens": int(pout), "cost_usd": float(usd),
             "p50_latency_ms": float(p50), "p95_latency_ms": float(p95), "cache_hits": hits, "cache_misses": misses,
-            "cache_hit_rate": hits / (hits + misses) if hits + misses else None, "fallbacks": fallbacks}
+            "cache_hit_rate": hits / (hits + misses) if hits + misses else None, "fallbacks": fallbacks,
+            "latency_histogram_ms": dict(zip(labels, buckets))}
 # $ per 1M tokens (in, out); illustrative table, override via PRICES
 PRICES = {"claude": (3.0, 15.0), "gpt": (2.5, 10.0)}
 
@@ -80,19 +95,37 @@ class Store:
             n, _ = await p.execute()
         return n <= rpm
 
-    async def log_usage(self, key, model, provider, pin, pout, latency_ms, served_model=None, cache=None):
+    async def log_usage(self, key, model, provider, pin, pout, latency_ms, served_model=None, cache=None, ts=None):
         """model = what the client asked for; served_model = what answered (priced). Cache hits pass 0 tokens."""
         served_model = served_model or model
         await self.pg.execute("INSERT INTO usage_log(key_hash,model,provider,prompt_tokens,completion_tokens,cost_usd,"
-                              "latency_ms,served_model,cache) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                              "latency_ms,served_model,cache,ts) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,COALESCE(%s, now()))",
                               (hash_key(key), model, provider, pin, pout, cost(served_model, pin, pout), latency_ms,
-                               served_model, cache))
+                               served_model, cache, ts))
 
-    async def usage_summary(self, key=None) -> list[dict]:
-        """Per (virtual key, requested model) totals; key=None means every key."""
+    async def usage_summary(self, key=None, since=None, until=None) -> list[dict]:
+        """Per (virtual key, requested model) totals; key=None means every key. since inclusive, until exclusive (datetimes)."""
         kh = hash_key(key) if key else None
-        cur = await self.pg.execute(SUMMARY_SQL, (kh, kh))
+        cur = await self.pg.execute(SUMMARY_SQL, (kh, kh, since, since, until, until))
         return [summary_row(*r) for r in await cur.fetchall()]
+
+    # per-model circuit breaker (shared across workers through Redis)
+    async def breaker_open(self, model) -> bool:
+        return bool(await self.r.exists(f"cb:open:{model}"))
+
+    async def breaker_fail(self, model, threshold, window, cooldown):
+        """Count a failure; at `threshold` within `window` seconds open the breaker for `cooldown` seconds.
+        The counter is left at threshold-1 so the first failure after the cooldown (half-open) re-opens it."""
+        k = f"cb:fail:{model}"
+        async with self.r.pipeline(transaction=True) as p:
+            p.incr(k); p.expire(k, window)
+            n, _ = await p.execute()
+        if n >= threshold:
+            await self.r.set(f"cb:open:{model}", 1, ex=cooldown)
+            await self.r.set(k, threshold - 1, ex=cooldown + window)
+
+    async def breaker_ok(self, model):
+        await self.r.delete(f"cb:fail:{model}")
 
     # exact-match response cache (values are JSON)
     async def cache_get(self, k):
