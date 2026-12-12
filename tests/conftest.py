@@ -5,8 +5,8 @@ from llm_bridge.store import Store
 from llm_bridge.app import create_app
 from memstore import MemoryStore
 
-PG = "postgresql://bridge:bridge@localhost:55432/bridge"
-REDIS = "redis://localhost:56379/0"
+PG = os.getenv("TEST_DATABASE_URL", "postgresql://bridge:bridge@localhost:55432/bridge")
+REDIS = os.getenv("TEST_REDIS_URL", "redis://localhost:56379/0")
 
 
 def mock_upstream(calls):
@@ -112,31 +112,19 @@ async def build_env(backend, **app_kw):
 
 
 def _backends():
-    return ["memory", "real"] if os.environ.get("REQUIRE_SERVICES") else ["memory", pytest.param("real", marks=pytest.mark.real)]
+    # Real tests reset the stores. Never opt in just because a port is open.
+    if os.getenv("REQUIRE_SERVICES") == "1":
+        return ["memory", pytest.param("real", marks=pytest.mark.real)]
+    return ["memory"]
 
 
 @pytest_asyncio.fixture(params=_backends())
 async def env(request):
-    async with _guard(request.param, build_env(request.param)) as (c, store, calls, _):
+    async with build_env(request.param) as (c, store, calls, _):
         yield c, store, calls
 
 
 @pytest_asyncio.fixture(params=_backends())
 async def make_env(request):
-    """Factory for tests that need custom gateway settings: `async with make_env(fallbacks=...) as (c, store, calls, flaky)`."""
-    return lambda **kw: _guard(request.param, build_env(request.param, **kw))
-
-
-@contextlib.asynccontextmanager
-async def _guard(backend, cm):
-    """Without REQUIRE_SERVICES, skip the real-service variant when Redis/Postgres are not reachable. In CI it must fail."""
-    try:
-        ctx = await cm.__aenter__()
-    except Exception as e:
-        if backend == "real" and not os.environ.get("REQUIRE_SERVICES"):
-            pytest.skip(f"redis/postgres not reachable: {type(e).__name__}")
-        raise
-    try:
-        yield ctx
-    finally:
-        await cm.__aexit__(None, None, None)
+    """Factory for tests that need custom gateway settings."""
+    return lambda **kw: build_env(request.param, **kw)

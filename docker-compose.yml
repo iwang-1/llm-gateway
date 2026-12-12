@@ -2,7 +2,7 @@ services:
   postgres:
     image: postgres:16-alpine
     environment: {POSTGRES_PASSWORD: bridge, POSTGRES_USER: bridge, POSTGRES_DB: bridge}
-    ports: ["55432:5432"]
+    ports: ["127.0.0.1:${GATEWAY_PG_PORT:-55432}:5432"]
   redis:
     image: redis:7-alpine
-    ports: ["56379:6379"]
+    ports: ["127.0.0.1:${GATEWAY_REDIS_PORT:-56379}:6379"]

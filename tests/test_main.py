@@ -2,6 +2,7 @@
 import json, os, socket, subprocess, sys, time
 from pathlib import Path
 import httpx, pytest
+from conftest import PG, REDIS
 
 ROOT = Path(__file__).parent.parent
 PY = sys.executable
@@ -23,7 +24,9 @@ def wait_up(url):
 
 
 @pytest.fixture
-def stack():
+def stack(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", PG)
+    monkeypatch.setenv("REDIS_URL", REDIS)
     up_port, gw_port = free_port(), free_port()
     up = subprocess.Popen([PY, str(ROOT / "scripts/fake_upstream.py"), "--port", str(up_port), "--latency-ms", "5",
                            "--fail", "gpt-primary=1"])
@@ -40,8 +43,8 @@ def stack():
             p.terminate(); p.wait(10)
 
 
-@pytest.mark.skipif(not os.environ.get("REQUIRE_SERVICES") and socket.socket().connect_ex(("localhost", 56379)) != 0,
-                    reason="needs the docker compose Redis/Postgres")
+@pytest.mark.real
+@pytest.mark.skipif(os.getenv("REQUIRE_SERVICES") != "1", reason="use scripts/with-services.sh")
 def test_main_serves_fallback_cache_summary_and_create_key_script(stack):
     gw, up = stack
     subprocess.run([PY, str(ROOT / "scripts/create_key.py"), "sk-main-test", "main-test", "1000", "5"], check=True, cwd=ROOT)

@@ -1,14 +1,14 @@
 """Load test: real uvicorn gateway process + real Redis/Postgres (docker compose up -d) + a fake upstream process.
 No network, no provider keys. Each scenario restarts the gateway, empties Redis and the usage log, warms up, then sends
 N requests at a fixed concurrency and records throughput, latency percentiles, error rate and upstream calls.
-python scripts/loadtest.py [--requests 2000] [--concurrency 32] [--out docs/loadtest]"""
+scripts/with-services.sh python scripts/loadtest.py [--requests 2000] [--concurrency 32] [--out docs/loadtest]"""
 import argparse, asyncio, json, os, platform, statistics, subprocess, sys, time
 from pathlib import Path
 import httpx, psycopg, redis
 
 ROOT = Path(__file__).parent.parent
 GW, UP = 18080, 18081
-REDIS, PG = "redis://localhost:56379/0", "postgresql://bridge:bridge@localhost:55432/bridge"
+REDIS, PG = os.getenv("TEST_REDIS_URL"), os.getenv("TEST_DATABASE_URL")
 FB = json.dumps({"gpt-primary": ["gpt-backup"]})
 PROMPTS = 200  # distinct prompts; requests draw from them round-robin, so a warm cache can answer (N-200)/N of them
 
@@ -26,7 +26,7 @@ SCENARIOS = [
 
 
 def spawn(args, env=None, cwd=ROOT):
-    return subprocess.Popen([sys.executable, *args], env={**os.environ, **(env or {})}, cwd=cwd)
+    return subprocess.Popen([sys.executable, *args], env={**os.environ, "REDIS_URL": REDIS, "DATABASE_URL": PG, "OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "", **(env or {})}, cwd=cwd)
 
 
 def wait_up(url):
@@ -140,6 +140,12 @@ if __name__ == "__main__":
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--out", default="docs/loadtest")
     a = ap.parse_args()
+    if not (REDIS and PG):
+        ap.error("run with scripts/with-services.sh, the load test resets both test stores")
+    sys.path.insert(0, str(ROOT))
+    from llm_bridge.store import SCHEMA
+    with psycopg.connect(PG, autocommit=True) as conn:
+        conn.execute(SCHEMA)
     meta = {"date": time.strftime("%Y-%m-%d"), "requests": a.requests, "concurrency": a.concurrency, "repeats": a.repeats, "loadavg_start": os.getloadavg(),
             "upstream_latency_ms": a.upstream_latency_ms, "python": platform.python_version(), "platform": platform.platform(),
             "machine": platform.machine(), "cpus": os.cpu_count(), "gateway": "1 uvicorn worker", "redis": "7-alpine (docker)",
