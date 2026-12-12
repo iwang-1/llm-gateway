@@ -7,9 +7,57 @@ A small LLM gateway in FastAPI. Clients talk to it in OpenAI Chat, OpenAI Respon
 
 It has only been run against fake upstreams. No real provider was called and no provider key was used. It is a systems project with test and load-test evidence, not a production gateway.
 
+## One fallback for a burst of identical requests
+
+What happens if 32 clients ask the same question before any response is cached?
+In this [experiment](scripts/burst.py), four independent FastAPI instances share
+Redis and Postgres. The simulated primary always returns 503 and the backup
+answers after a delay. Both configurations start cold and use the same cache TTL.
+
+| 32 simultaneous requests | Ordinary cache | Shared cache fill |
+|---|---:|---:|
+| Failed primary calls | 32 | 1 |
+| Successful backup calls | 32 | 1 |
+| Successful client responses | 32 | 32 |
+| Usage rows written | 32 | 32 |
+| Simulated tokens counted | 4,800 | 150 |
+
+All [three paired runs](docs/loadtest/burst.json) produced these counts. The
+apps have independent connection pools and share one event loop. HTTP travels
+in process. The databases run in containers. The result measures work avoided
+when the same key and prompt arrive together. It makes no provider latency claim.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+scripts/with-services.sh python -m scripts.burst
+```
+
+### How concurrent requests share an answer
+
+1. Each caller passes its own key, rate and spending checks. Only cacheable,
+   non-streaming requests with the same virtual key, API namespace and canonical
+   request join the same fill.
+2. The first caller starts a task. Local waiters share it. Cancelling a waiter
+   leaves the task running for everyone else.
+3. One worker takes an expiring Redis lease and rechecks the cache. The owner
+   runs the fallback sequence. Other workers poll once per worker and key,
+   with intervals increasing from 5 to 100 ms.
+4. The owner records the provider usage once. A watched Redis transaction
+   publishes the answer and releases the lease only if ownership still matches.
+   Waiting callers log zero tokens and receive `x-gateway-cache: coalesced`.
+   Each Responses API caller gets a separate response ID.
+
+A crashed worker's lease expires. An unusually slow provider call can outlive
+its lease, allowing another call to start. The old worker cannot overwrite
+the newer fill. A completed call can still incur a charge if its original
+client leaves. Failed fills are never cached. Other workers may retry a
+failed fill, and a waiter still blocked at its deadline receives HTTP 504.
+
 ## Results at a glance
 
-- **Tests:** 93 tests, each run against fakeredis plus an in-memory usage log and, where the test uses the store, against real Redis 7 and Postgres 16. CI sets `REQUIRE_SERVICES=1`, so the real-service variants cannot silently skip.
+- **Tests:** 128 tests passed in the full suite, including in-memory and Redis 7 / Postgres 16 variants. CI sets `REQUIRE_SERVICES=1`, so the real-service variants cannot silently skip.
 - **Failover:** with the primary model returning 503 on 25% of calls, the client error rate went from **25.00% to 0.00%** over 2,000 requests (500 requests served by the backup, 500 extra upstream calls). Streaming requests behave the same way. See [load test](#load-test).
 - **Cache:** 200 distinct prompts over 2,000 requests gave **1,800 hits and 250 upstream calls** (the 50 extra are fallbacks for failed misses).
 - **Circuit breaker:** with the primary down completely, upstream calls fell from **4,000 to 2,032** for the same 2,000 requests, and median throughput from the three runs rose from 177.7 to 433.3 requests/s (p50 143.4 ms to 61.0 ms).
@@ -22,7 +70,9 @@ flowchart LR
     C[client<br/>OpenAI or Anthropic format] -->|virtual key| A[auth: key lookup, RPM, budget]
     A --> K{cache lookup<br/>exact match}
     K -->|hit| R[response]
-    K -->|miss| F[failover loop]
+    K -->|miss| S{fill owner?}
+    S -->|yes| F[failover loop]
+    S -->|no| W[wait for result] --> R
     F -->|skip open breakers<br/>backoff + Retry-After| P1[primary model]
     F --> P2[fallback models]
     P1 & P2 --> T[translate Anthropic and OpenAI]
@@ -59,7 +109,8 @@ Requirements: Python 3.12 or newer, Docker for Redis and Postgres.
 git clone https://github.com/iwang-1/llm-gateway.git
 cd llm-gateway
 python -m venv .venv
-.venv/bin/pip install fastapi uvicorn httpx "redis>=5" "psycopg[binary,pool]" pytest pytest-asyncio fakeredis
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
 docker compose up -d --wait        # postgres :55432, redis :56379
 ```
 
@@ -90,6 +141,8 @@ To point it at real providers, set `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `ANTHROP
 | `BACKOFF_BASE`, `BACKOFF_MAX` | 0.05, 2 | Seconds, see failover rules |
 | `BREAKER_THRESHOLD`, `BREAKER_WINDOW`, `BREAKER_COOLDOWN` | 0 (off), 30, 30 | Circuit breaker |
 | `CACHE_TTL` | 300 | Seconds. 0 turns the cache off |
+| `COALESCE_MISSES` | 1 | Set to 0 to use independent cache fills |
+| `FILL_LEASE_SECONDS` | 90 | Redis lease and maximum contention wait, in seconds |
 | `UPSTREAM_TIMEOUT` | 30 | Seconds per upstream call |
 | `ADMIN_KEY` | none | Bearer that may read every key's usage |
 
@@ -104,19 +157,38 @@ Calling `create_app(...)` directly takes the same settings as arguments, with th
 | `POST /v1/messages` | Anthropic Messages. Claude models pass through unchanged, other models go through the OpenAI path. Not streamed (400). |
 | `GET /v1/usage/summary` | Read-only. Per requested model: requests, tokens, cost, p50 and p95 latency, a latency histogram, cache hits and misses, fallback count. Query `since` (inclusive) and `until` (exclusive), ISO 8601 or a bare date (midnight UTC). A key sees its own rows, the admin key sees all. |
 
-Responses carry `x-gateway-served-by`, `x-gateway-attempts` and `x-gateway-cache` (`hit`, `miss`, `bypass` or `none`). `Cache-Control: no-cache` skips the cache for one request.
+Responses carry `x-gateway-served-by`, `x-gateway-attempts` and `x-gateway-cache` (`hit`, `miss`, `coalesced`, `bypass` or `none`). `Cache-Control: no-cache` skips the cache for one request.
 
 ## Correctness evidence
 
 ```sh
-REQUIRE_SERVICES=1 .venv/bin/python -m pytest -v     # 93 passed against real Redis and Postgres (needs docker compose up)
-.venv/bin/python -m pytest                           # in-memory variants only, no Docker
+python -m pytest -q                     # in-memory by default
+scripts/with-services.sh               # disposable Redis and Postgres, full suite
+scripts/with-services.sh python -m scripts.loadtest --out /tmp/gateway-results
 ```
+
+Run these commands from the activated virtual environment. The helper creates
+a unique Compose project on random loopback ports and removes its test volumes
+on exit. The integration tests and load test reset their stores. Reserve
+`REQUIRE_SERVICES=1` for disposable databases.
+
+The usage summary distinguishes cold `cache_misses`, warm `cache_hits` and
+`cache_coalesced`. The hit rate divides warm hits by all three outcomes.
+Calls that bypass the cache stay outside the denominator.
+
+A clean EOF alone cannot complete a stream. The gateway requires the
+[OpenAI Chat](https://platform.openai.com/docs/api-reference/chat/create)
+`[DONE]` marker or the [Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/streaming)
+`message_stop` event. A malformed event or premature EOF before any output
+can trigger fallback. After output starts, the gateway emits an error and
+leaves the partial answer out of the cache.
 
 Upstream faults come from a scripted fake transport (`Flaky` in `tests/conftest.py`: status codes, `Retry-After`, timeouts, connection errors, and a stream that dies after one good chunk), so every test is deterministic. Most tests run twice, on the in-memory store and on real Redis and Postgres.
 
 | What is shown | Tests |
 |---|---|
+| Cold bursts, owner expiry, cancellation, failure recovery, cross-worker coordination and billing | `tests/test_fills.py` |
+| Silent EOF, multiline SSE, missing terminal markers and provider errors | `tests/test_stream_completion.py` |
 | Format translation both ways: system prompt hoisting, tool calls, parallel tool results merged into one Anthropic turn, streamed tool-call deltas | `tests/test_gateway.py` |
 | Rate limit, budget cutoff, usage logging, Responses history, MCP OAuth agent loop | `tests/test_gateway.py` |
 | Fallback on 500, 503, 429, timeout and connection failure; fallback to another provider is priced as the model that answered; the attempt budget is a hard bound; 4xx is not retried; all-failing returns the last error and logs nothing | `test_fallback_*`, `test_retry_budget_*`, `test_client_errors_*`, `test_all_upstreams_*` in `tests/test_features.py` |
@@ -130,6 +202,10 @@ Upstream faults come from a scripted fake transport (`Flaky` in `tests/conftest.
 | An empty `OPENAI_API_KEY` sends no `Authorization` header (an empty bearer was an illegal header and surfaced as a 502; found by `test_main.py`) | `test_no_openai_key_*` |
 
 ## Load test
+
+The following one-worker runs predate shared fills. The four-instance cold
+burst above measures their effect separately.
+
 
 `scripts/loadtest.py` starts a fake upstream process, a real `uvicorn llm_bridge.main:app` process (1 worker) and uses the docker compose Redis and Postgres. For each scenario it restarts the gateway, empties both stores, warms up, then sends 2,000 requests at concurrency 32 drawn round-robin from 200 distinct prompts. The upstream sleeps 50 ms per call and fails a fixed fraction of the primary model's calls (counter based, so counts are exact). Three runs per scenario. Raw data: [docs/loadtest/results.json](docs/loadtest/results.json), table: [docs/loadtest/results.md](docs/loadtest/results.md).
 
@@ -157,19 +233,23 @@ How to read it:
 
 - Never run against a real Anthropic or OpenAI API. Error shapes, `Retry-After` formats (only the seconds form is read) and streaming events are those of the fakes and of the documented formats.
 - Streaming works on `/v1/chat/completions` only. A stream that fails after its first chunk is not retried, not logged and not cached. Token usage for a Claude stream comes from `message_start` and `message_delta` events.
-- The cache is exact match on key, model, messages and all other parameters. A different wording or parameter order is a miss. Answers to non-zero-temperature requests are replayed as they were. Cache hits are logged with 0 tokens, so budgets are not charged.
+- The cache keys include the translated request, model and virtual key. JSON object field order is normalized. Array order and wording matter. Answers to non-zero-temperature requests are replayed as they were. Cache hits are logged with 0 tokens, so budgets are not charged.
 - The breaker is per model, not per virtual key, and is checked before each request without a lock, so a burst can overshoot the threshold slightly.
 - `Retry-After` can lengthen a sleep only up to `backoff_max`; a longer value is not waited out, the gateway moves to the next model after `backoff_max`.
 - A model with no configured fallback is not retried on itself.
 - Rate limiting is a fixed 60 second window in Redis, not sliding. The budget check reads the sum of the key's usage rows on every request, which grows with log size (no rollups).
 - The price table in `store.py` is illustrative.
 - Latency histogram and p50/p95 include cache hits.
-- Single process in all measurements. No TLS, no admin API for keys beyond `scripts/create_key.py`, no deployment setup.
+- The burst uses four app instances inside one process. The original load test uses one worker. No TLS, no admin API for keys beyond `scripts/create_key.py`, no deployment setup.
 - Responses and chat share cache entries for the same translated request.
 
 ## Repository map
 
 ```text
+llm_bridge/fills.py      shared tasks and Redis lease coordination
+llm_bridge/streaming.py  server-sent event parsing and completion checks
+scripts/burst.py         four-instance cold cache experiment
+scripts/with-services.sh disposable test databases
 llm_bridge/app.py        endpoints, failover loop, backoff, streaming, cache use
 llm_bridge/store.py      Redis (cache, rate limit, breaker, sessions) and Postgres (keys, usage log, summary SQL)
 llm_bridge/translate.py  OpenAI <-> Anthropic <-> Responses conversion, stream translator

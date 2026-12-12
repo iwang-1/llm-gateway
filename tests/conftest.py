@@ -22,7 +22,8 @@ def mock_upstream(calls):
                     {"type": "content_block_start", "content_block": {"type": "tool_use", "id": "t1", "name": "get_weather", "input": {}}},
                     {"type": "content_block_delta", "delta": {"type": "input_json_delta", "partial_json": '{"city":'}},
                     {"type": "content_block_delta", "delta": {"type": "input_json_delta", "partial_json": '"SF"}'}},
-                    {"type": "message_delta", "delta": {"stop_reason": "tool_use"}}]:
+                    {"type": "message_delta", "delta": {"stop_reason": "tool_use"}},
+                    {"type": "message_stop"}]:
                     yield f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n"
             return StreamingResponse(gen(), media_type="text/event-stream")
         last = b["messages"][-1]
@@ -76,6 +77,8 @@ class Flaky:
         model = json.loads(request.content)["model"]
         self.hits.append(model)
         step = (self.script.get(model) or ["ok"]).pop(0) if self.script.get(model) else "ok"
+        if isinstance(step, bytes):
+            return httpx.Response(200, content=step, headers={"content-type": "text/event-stream"})
         if step == "timeout":
             raise httpx.ReadTimeout("scripted", request=request)
         if step == "down":

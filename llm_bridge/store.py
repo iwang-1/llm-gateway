@@ -1,6 +1,7 @@
 """Redis: Responses sessions + fixed-window rate limits. Postgres: virtual keys + usage/spend log."""
 import json, time, hashlib
 from psycopg_pool import AsyncConnectionPool
+from redis.exceptions import WatchError
 import redis.asyncio as aioredis
 
 SCHEMA = """
@@ -12,7 +13,7 @@ CREATE TABLE IF NOT EXISTS usage_log (
   prompt_tokens int NOT NULL, completion_tokens int NOT NULL, cost_usd numeric NOT NULL,
   latency_ms int NOT NULL, ts timestamptz NOT NULL DEFAULT now());
 ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS served_model text;  -- model that actually answered (differs from model after a fallback)
-ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS cache text;         -- 'hit' | 'miss' | NULL (not cacheable or bypassed)
+ALTER TABLE usage_log ADD COLUMN IF NOT EXISTS cache text;         -- 'hit' | 'miss' | 'coalesced' | NULL (not cacheable or bypassed)
 CREATE INDEX IF NOT EXISTS usage_log_key ON usage_log(key_hash);
 """
 
@@ -26,7 +27,8 @@ SELECT v.owner, u.key_hash, u.model, count(*), COALESCE(sum(prompt_tokens),0), C
   COALESCE(sum(cost_usd),0), percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms),
   percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms),
   count(*) FILTER (WHERE cache='hit'), count(*) FILTER (WHERE cache='miss'),
-  count(*) FILTER (WHERE served_model <> u.model AND cache IS DISTINCT FROM 'hit'), {HIST_SQL}
+  count(*) FILTER (WHERE cache='coalesced'),
+  count(*) FILTER (WHERE served_model <> u.model AND COALESCE(cache,'') NOT IN ('hit','coalesced')), {HIST_SQL}
 FROM usage_log u LEFT JOIN virtual_keys v USING (key_hash)
 WHERE (%s::text IS NULL OR u.key_hash = %s) AND (%s::timestamptz IS NULL OR u.ts >= %s)
   AND (%s::timestamptz IS NULL OR u.ts < %s)
@@ -39,12 +41,13 @@ def hist(ms) -> list[int]:
     return [sum(lo < x <= hi for x in ms) for lo, hi in zip(edges, edges[1:])]
 
 
-def summary_row(owner, key_hash, model, n, pin, pout, usd, p50, p95, hits, misses, fallbacks, buckets) -> dict:
+def summary_row(owner, key_hash, model, n, pin, pout, usd, p50, p95, hits, misses, coalesced, fallbacks, buckets) -> dict:
     labels = [f"<={b}" for b in BOUNDS] + [f">{BOUNDS[-1]}"]
     return {"owner": owner, "key": key_hash[:12], "model": model, "requests": n,
             "prompt_tokens": int(pin), "completion_tokens": int(pout), "cost_usd": float(usd),
             "p50_latency_ms": float(p50), "p95_latency_ms": float(p95), "cache_hits": hits, "cache_misses": misses,
-            "cache_hit_rate": hits / (hits + misses) if hits + misses else None, "fallbacks": fallbacks,
+            "cache_coalesced": coalesced, "fallbacks": fallbacks,
+            "cache_hit_rate": hits / (hits + misses + coalesced) if hits + misses + coalesced else None,
             "latency_histogram_ms": dict(zip(labels, buckets))}
 # $ per 1M tokens (in, out); illustrative table, override via PRICES
 PRICES = {"claude": (3.0, 15.0), "gpt": (2.5, 10.0)}
@@ -137,6 +140,27 @@ class Store:
 
     async def cache_set(self, k, value, ttl):
         await self.r.set(k, json.dumps(value), ex=ttl)
+
+    async def claim_fill(self, key, owner, seconds):
+        return await self.r.set("fill:" + key, owner, nx=True, ex=seconds)
+
+    async def finish_fill(self, key, owner, value, ttl):
+        """Compare owner and publish/release atomically, even across lease expiry."""
+        lease = "fill:" + key
+        async with self.r.pipeline(transaction=True) as pipe:
+            try:
+                await pipe.watch(lease)
+                if await pipe.get(lease) != owner:
+                    return False
+                pipe.multi()
+                if value is not None:
+                    pipe.set(key, json.dumps(value), ex=ttl)
+                pipe.delete(lease)
+                await pipe.execute()
+                return True
+            except WatchError:
+                # The watched lease expired or changed ownership.
+                return False
 
     # Responses API session state for providers with no server-side conversations
     async def save_session(self, rid, messages, ttl=3600):

@@ -1,0 +1,89 @@
+[
+  {
+    "workers": 4,
+    "requests": 32,
+    "coalescing": false,
+    "provider_calls": {
+      "gpt-primary": 32,
+      "gpt-backup": 32
+    },
+    "client_results": {
+      "miss": 32
+    },
+    "usage_rows": 32,
+    "logged_tokens": 4800
+  },
+  {
+    "workers": 4,
+    "requests": 32,
+    "coalescing": true,
+    "provider_calls": {
+      "gpt-primary": 1,
+      "gpt-backup": 1
+    },
+    "client_results": {
+      "coalesced": 31,
+      "miss": 1
+    },
+    "usage_rows": 32,
+    "logged_tokens": 150
+  },
+  {
+    "workers": 4,
+    "requests": 32,
+    "coalescing": false,
+    "provider_calls": {
+      "gpt-primary": 32,
+      "gpt-backup": 32
+    },
+    "client_results": {
+      "miss": 32
+    },
+    "usage_rows": 32,
+    "logged_tokens": 4800
+  },
+  {
+    "workers": 4,
+    "requests": 32,
+    "coalescing": true,
+    "provider_calls": {
+      "gpt-primary": 1,
+      "gpt-backup": 1
+    },
+    "client_results": {
+      "coalesced": 31,
+      "miss": 1
+    },
+    "usage_rows": 32,
+    "logged_tokens": 150
+  },
+  {
+    "workers": 4,
+    "requests": 32,
+    "coalescing": false,
+    "provider_calls": {
+      "gpt-primary": 32,
+      "gpt-backup": 32
+    },
+    "client_results": {
+      "miss": 32
+    },
+    "usage_rows": 32,
+    "logged_tokens": 4800
+  },
+  {
+    "workers": 4,
+    "requests": 32,
+    "coalescing": true,
+    "provider_calls": {
+      "gpt-primary": 1,
+      "gpt-backup": 1
+    },
+    "client_results": {
+      "coalesced": 31,
+      "miss": 1
+    },
+    "usage_rows": 32,
+    "logged_tokens": 150
+  }
+]

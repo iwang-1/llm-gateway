@@ -47,5 +47,7 @@ class MemoryStore(Store):
             out.append(summary_row(self.keys.get(kh, (None,))[0], kh, model, len(rs), sum(r["pin"] for r in rs),
                                    sum(r["pout"] for r in rs), sum(r["cost"] for r in rs), pct(ms, .5), pct(ms, .95),
                                    sum(r["cache"] == "hit" for r in rs), sum(r["cache"] == "miss" for r in rs),
-                                   sum(r["served"] != r["model"] and r["cache"] != "hit" for r in rs), hist(ms)))
+                                   sum(r["cache"] == "coalesced" for r in rs),
+                                   sum(r["served"] != r["model"] and r["cache"] not in ("hit", "coalesced")
+                                       for r in rs), hist(ms)))
         return out

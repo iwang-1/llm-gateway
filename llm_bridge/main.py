@@ -17,7 +17,8 @@ def build_app(env=os.environ):
         cache_ttl=int(g("CACHE_TTL", "300")), upstream_timeout=float(g("UPSTREAM_TIMEOUT", "30")), admin_key=g("ADMIN_KEY", ""),
         backoff_base=float(g("BACKOFF_BASE", "0.05")), backoff_max=float(g("BACKOFF_MAX", "2")),
         breaker_threshold=int(g("BREAKER_THRESHOLD", "0")), breaker_window=int(g("BREAKER_WINDOW", "30")),
-        breaker_cooldown=int(g("BREAKER_COOLDOWN", "30")))
+        breaker_cooldown=int(g("BREAKER_COOLDOWN", "30")),
+        coalesce=g("COALESCE_MISSES", "1") == "1", fill_lease=int(g("FILL_LEASE_SECONDS", "90")))
 
 
 app = build_app()  # connections open on startup, so importing this module needs no running Redis or Postgres

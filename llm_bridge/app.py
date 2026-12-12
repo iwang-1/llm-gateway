@@ -4,6 +4,8 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from .store import Store, hash_key
+from .fills import CacheFills, FillTimeout
+from .streaming import chat_events, StreamFailure
 from . import translate as T
 
 
@@ -35,14 +37,18 @@ def parse_ts(v: str | None):
 def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key="", openai_key="", http=None,
                fallbacks: dict | None = None, max_attempts=2, cache_ttl=0, upstream_timeout=30.0,
                admin_key="", backoff_base=0.05, backoff_max=2.0, breaker_threshold=0, breaker_window=30,
-               breaker_cooldown=30, sleep=asyncio.sleep, rng=random.Random()) -> FastAPI:
+               breaker_cooldown=30, sleep=asyncio.sleep, rng=random.Random(),
+               coalesce=True, fill_lease=90) -> FastAPI:
     """fallbacks: {model: [fallback models]}; max_attempts bounds tries per request (primary included).
     Between tries the gateway waits a full-jitter backoff (uniform up to backoff_base * 2^(try-1), capped at backoff_max),
     or the upstream's Retry-After if that is longer, never more than backoff_max.
     breaker_threshold > 0 turns on a per-model circuit breaker: that many retryable failures within breaker_window
     seconds skip the model for breaker_cooldown seconds. State lives in Redis, so workers share it.
     cache_ttl seconds; 0 (default) leaves the response cache off. admin_key (optional) may read every key's usage."""
+    if fill_lease <= 0 or max_attempts < 1 or cache_ttl < 0:
+        raise ValueError("fill_lease and max_attempts must be positive and cache_ttl nonnegative")
     app = FastAPI()
+    fills = CacheFills(store, cache_ttl, fill_lease)
     http = http or httpx.AsyncClient(timeout=60)
     fallbacks = fallbacks or {}
 
@@ -50,7 +56,10 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
     async def _s(): await store.start()
 
     @app.on_event("shutdown")
-    async def _d(): await store.close(); await http.aclose()
+    async def _d():
+        await fills.close()
+        await store.close()
+        await http.aclose()
 
     async def auth(authorization: str | None, limit=True):
         key = (authorization or "").removeprefix("Bearer ").strip()
@@ -120,23 +129,41 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         raise last
 
     async def serve(key: str, ns: str, req: dict, call, bypass=False, cacheable=True):
-        """Cache lookup -> primary then fallbacks (bounded by max_attempts) -> usage log. Returns (json, meta)."""
-        t0, model = time.time(), req["model"]
-        ck = None
-        if cacheable and cache_ttl and not bypass:
+        """Share only equivalent non-streaming requests that can be cached."""
+        t0, model = time.monotonic(), req["model"]
+        cache = cacheable and cache_ttl and not bypass
+
+        def elapsed():
+            return int((time.monotonic() - t0) * 1000)
+
+        async def load():
+            (out, provider, pin, pout), served, attempts = await failover(model, call)
+            await store.log_usage(key, model, provider, pin, pout, elapsed(),
+                                  served_model=served, cache="miss" if cache else None)
+            return {"out": out, "provider": provider, "served": served}, attempts
+
+        if not cache:
+            value, attempts = await load()
+            status = "bypass" if bypass else None
+        else:
             ck = "cache:" + hash_key(json.dumps([ns, hash_key(key), req], sort_keys=True))
-            hit = await store.cache_get(ck)
-            if hit:
-                await store.log_usage(key, model, hit["provider"], 0, 0, int((time.time() - t0) * 1000),
-                                      served_model=hit["served"], cache="hit")
-                return hit["out"], {"cache": "hit", "served": hit["served"], "attempts": 0}
-        (out, provider, pin, pout), m, attempts = await failover(model, call)
-        cache = "miss" if ck else ("bypass" if bypass else None)
-        await store.log_usage(key, model, provider, pin, pout, int((time.time() - t0) * 1000), served_model=m,
-                              cache="miss" if ck else None)
-        if ck:
-            await store.cache_set(ck, {"out": out, "provider": provider, "served": m}, cache_ttl)
-        return out, {"cache": cache, "served": m, "attempts": attempts}
+            if coalesce:
+                try:
+                    value, attempts, status = await fills.run(ck, load)
+                except FillTimeout:
+                    raise HTTPException(504, "timed out waiting for cache fill") from None
+            else:
+                value = await store.cache_get(ck)
+                if value is None:
+                    value, attempts = await load()
+                    await store.cache_set(ck, value, cache_ttl)
+                    status = "miss"
+                else:
+                    status, attempts = "hit", 0
+            if status != "miss":
+                await store.log_usage(key, model, value["provider"], 0, 0, elapsed(),
+                                      served_model=value["served"], cache=status)
+        return value["out"], {"cache": status, "served": value["served"], "attempts": attempts}
 
     def hdrs(meta):
         return {"x-gateway-cache": meta["cache"] or "none", "x-gateway-served-by": meta["served"],
@@ -165,12 +192,12 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         """Async generator of OpenAI-shaped SSE strings from model m. Raises Upstream/httpx errors on the first
         __anext__ if the upstream fails before sending anything. `usage` is filled in as token counts arrive."""
         req = {**req, "model": m}
+        want = (req.get("stream_options") or {}).get("include_usage")
         if m.startswith("claude"):
             body = {**T.openai_to_anthropic(req), "stream": True}
             cm = http.stream("POST", anthropic_url + "/v1/messages", json=body, timeout=upstream_timeout,
                              headers={"x-api-key": anthropic_key, "anthropic-version": "2023-06-01"})
         else:
-            want = (req.get("stream_options") or {}).get("include_usage")
             body = {**req, "stream_options": {"include_usage": True}}
             cm = http.stream("POST", openai_url + "/v1/chat/completions", json=body, timeout=upstream_timeout,
                              headers=oai_headers)
@@ -178,24 +205,9 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
             if r.status_code >= 400:
                 await r.aread()
                 raise Upstream(r.status_code, r.text, retry_after_s(r.headers.get("retry-after")))
-            tr = T.StreamTranslator()
-            async for line in r.aiter_lines():
-                if not line.startswith("data: ") or line == "data: [DONE]":
-                    continue
-                ev = json.loads(line[6:])
-                if m.startswith("claude"):
-                    u = ev.get("message", {}).get("usage", {}) if ev.get("type") == "message_start" else ev.get("usage", {})
-                    usage["in"] = u.get("input_tokens", usage.get("in", 0))
-                    usage["out"] = u.get("output_tokens", usage.get("out", 0))
-                    out = tr.feed(ev)
-                    if out:
-                        yield out
-                else:
-                    if ev.get("usage"):
-                        usage["in"], usage["out"] = ev["usage"].get("prompt_tokens", 0), ev["usage"].get("completion_tokens", 0)
-                    if ev.get("choices") or want:  # the usage-only chunk is ours unless the client asked for it
-                        yield line + "\n\n"
-        yield "data: [DONE]\n\n"
+            async for chunk in chat_events(r.aiter_lines(), anthropic=m.startswith("claude"),
+                                           include_usage=want, usage=usage):
+                yield chunk
 
     async def serve_stream(key: str, req: dict, bypass=False):
         """Streams: cache replay, else failover until some provider sends a first chunk, then pass chunks through.
@@ -219,25 +231,28 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
             gen = upstream_stream(req, m, usage)
             try:
                 first = await gen.__anext__()
-            except StopAsyncIteration:
-                raise Upstream(502, "upstream closed the stream before sending anything")
+            except (StreamFailure, StopAsyncIteration) as exc:
+                raise Upstream(502, "invalid or incomplete upstream stream") from exc
             return gen, first, usage
         (gen, first, usage), m, attempts = await failover(model, attempt)
         provider = "anthropic" if m.startswith("claude") else "openai"
 
         async def body():
-            chunks = [first]
-            yield first
+            chunks = [first] if ck else None
             try:
+                yield first
                 async for c in gen:
-                    chunks.append(c)
+                    if chunks is not None:
+                        chunks.append(c)
                     yield c
-            except (httpx.HTTPError, httpx.StreamError, ValueError) as e:
+            except (httpx.HTTPError, httpx.StreamError, StreamFailure) as e:
                 if breaker_threshold:
                     await store.breaker_fail(m, breaker_threshold, breaker_window, breaker_cooldown)
                 msg = {"error": {"type": "upstream_error", "message": f"upstream stream failed after the first chunk: {type(e).__name__}"}}
                 yield "data: " + json.dumps(msg) + "\n\n"  # no [DONE]: the client can tell the stream is incomplete
                 return
+            finally:
+                await gen.aclose()
             await store.log_usage(key, model, provider, usage.get("in", 0), usage.get("out", 0),
                                   int((time.time() - t0) * 1000), served_model=m, cache="miss" if ck else None)
             if ck:

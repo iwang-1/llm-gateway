@@ -2,7 +2,17 @@ services:
   postgres:
     image: postgres:16-alpine
     environment: {POSTGRES_PASSWORD: bridge, POSTGRES_USER: bridge, POSTGRES_DB: bridge}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bridge", "-d", "bridge"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
     ports: ["127.0.0.1:${GATEWAY_PG_PORT:-55432}:5432"]
   redis:
     image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
     ports: ["127.0.0.1:${GATEWAY_REDIS_PORT:-56379}:6379"]
