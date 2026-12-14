@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 332" width="900" height="332" role="img" aria-label="Bar chart of client error rate and upstream calls for each load test scenario" font-family="system-ui,-apple-system,Segoe UI,sans-serif">
+<rect width="900" height="332" rx="8" fill="#fcfcfb" stroke="#e1e0d9"/>
+<text x="20" y="28" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">Load test: 2,000 requests per scenario</text>
+<text x="20" y="48" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">Primary model fails 25% of calls (100% in the last two rows). Median of 3 runs, fake upstream, recorded 2026-12-14.</text>
+<text x="238" y="96" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">baseline</text>
+<text x="238" y="126" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">fallback</text>
+<text x="238" y="156" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">cache</text>
+<text x="238" y="186" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">fallback + cache</text>
+<text x="238" y="216" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">stream, no fallback</text>
+<text x="238" y="246" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">stream, fallback</text>
+<text x="238" y="276" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">primary down, fallback</text>
+<text x="238" y="306" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">primary down, fallback + breaker</text>
+<text x="250" y="74" font-size="12" fill="#52514e" text-anchor="start" font-weight="600">Client error rate</text>
+<path d="M250 80V318" stroke="#e1e0d9"/>
+<path d="M250 84h236.0q4 0 4 4v8q0 4 -4 4h-236.0z" fill="#2a78d6"/>
+<text x="496.0" y="96" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">25.0%</text>
+<text x="256.0" y="126" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">0.0%</text>
+<path d="M250 144h27.7q4 0 4 4v8q0 4 -4 4h-27.7z" fill="#2a78d6"/>
+<text x="287.7" y="156" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">3.3%</text>
+<text x="256.0" y="186" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">0.0%</text>
+<path d="M250 204h236.0q4 0 4 4v8q0 4 -4 4h-236.0z" fill="#2a78d6"/>
+<text x="496.0" y="216" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">25.0%</text>
+<text x="256.0" y="246" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">0.0%</text>
+<text x="256.0" y="276" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">0.0%</text>
+<text x="256.0" y="306" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">0.0%</text>
+<text x="590" y="74" font-size="12" fill="#52514e" text-anchor="start" font-weight="600">Upstream calls</text>
+<path d="M590 80V318" stroke="#e1e0d9"/>
+<path d="M590 84h116.0q4 0 4 4v8q0 4 -4 4h-116.0z" fill="#2a78d6"/>
+<text x="716.0" y="96" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">2,000</text>
+<path d="M590 114h146.0q4 0 4 4v8q0 4 -4 4h-146.0z" fill="#2a78d6"/>
+<text x="746.0" y="126" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">2,500</text>
+<path d="M590 144h12.0q4 0 4 4v8q0 4 -4 4h-12.0z" fill="#2a78d6"/>
+<text x="612.0" y="156" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">266</text>
+<path d="M590 174h11.0q4 0 4 4v8q0 4 -4 4h-11.0z" fill="#2a78d6"/>
+<text x="611.0" y="186" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">250</text>
+<path d="M590 204h116.0q4 0 4 4v8q0 4 -4 4h-116.0z" fill="#2a78d6"/>
+<text x="716.0" y="216" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">2,000</text>
+<path d="M590 234h146.0q4 0 4 4v8q0 4 -4 4h-146.0z" fill="#2a78d6"/>
+<text x="746.0" y="246" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">2,500</text>
+<path d="M590 264h236.0q4 0 4 4v8q0 4 -4 4h-236.0z" fill="#2a78d6"/>
+<text x="836.0" y="276" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">4,000</text>
+<path d="M590 294h117.9q4 0 4 4v8q0 4 -4 4h-117.9z" fill="#2a78d6"/>
+<text x="717.9" y="306" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="400">2,032</text>
+</svg>

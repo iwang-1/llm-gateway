@@ -1,0 +1,186 @@
+{
+ "breaker_threshold": 3,
+ "breaker_cooldown_s": 2,
+ "requests": [
+  {
+   "request": 1,
+   "phase": "healthy",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-primary"
+  },
+  {
+   "request": 2,
+   "phase": "healthy",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-primary"
+  },
+  {
+   "request": 3,
+   "phase": "healthy",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-primary"
+  },
+  {
+   "request": 4,
+   "phase": "primary down",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     503
+    ],
+    [
+     "gpt-backup",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-backup"
+  },
+  {
+   "request": 5,
+   "phase": "primary down",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     503
+    ],
+    [
+     "gpt-backup",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-backup"
+  },
+  {
+   "request": 6,
+   "phase": "primary down",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     503
+    ],
+    [
+     "gpt-backup",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-backup"
+  },
+  {
+   "request": 7,
+   "phase": "primary down",
+   "upstream_calls": [
+    [
+     "gpt-backup",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-backup"
+  },
+  {
+   "request": 8,
+   "phase": "primary down",
+   "upstream_calls": [
+    [
+     "gpt-backup",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-backup"
+  },
+  {
+   "request": 9,
+   "phase": "primary down",
+   "upstream_calls": [
+    [
+     "gpt-backup",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-backup"
+  },
+  {
+   "request": 10,
+   "phase": "primary down",
+   "upstream_calls": [
+    [
+     "gpt-backup",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-backup"
+  },
+  {
+   "request": 11,
+   "phase": "primary back",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-primary"
+  },
+  {
+   "request": 12,
+   "phase": "primary back",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-primary"
+  },
+  {
+   "request": 13,
+   "phase": "primary back",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-primary"
+  },
+  {
+   "request": 14,
+   "phase": "primary back",
+   "upstream_calls": [
+    [
+     "gpt-primary",
+     200
+    ]
+   ],
+   "client_status": 200,
+   "served_by": "gpt-primary"
+  }
+ ]
+}

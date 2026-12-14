@@ -1,13 +1,13 @@
 {
   "meta": {
-    "date": "2026-12-11",
+    "date": "2026-12-14",
     "requests": 2000,
     "concurrency": 32,
     "repeats": 3,
     "loadavg_start": [
-      37.2744140625,
-      23.86474609375,
-      13.822265625
+      5.05810546875,
+      3.94384765625,
+      3.83154296875
     ],
     "upstream_latency_ms": 50,
     "python": "3.13.9",
@@ -17,11 +17,11 @@
     "gateway": "1 uvicorn worker",
     "redis": "7-alpine (docker)",
     "postgres": "16-alpine (docker)",
-    "git_commit": "c36d9b7",
+    "git_commit": "88692bc",
     "loadavg_end": [
-      9.51806640625,
-      16.15771484375,
-      12.91064453125
+      8.4580078125,
+      9.51611328125,
+      6.6455078125
     ]
   },
   "results": [
@@ -34,13 +34,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.038,
-          "throughput_rps": 331.3,
+          "duration_s": 17.455,
+          "throughput_rps": 114.6,
           "latency_ms": {
-            "p50": 66.7,
-            "p95": 218.3,
-            "p99": 402.4,
-            "max": 765.8
+            "p50": 102.0,
+            "p95": 1121.2,
+            "p99": 1785.8,
+            "max": 3160.4
           },
           "errors": 500,
           "error_rate": 0.25,
@@ -66,13 +66,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 7.413,
-          "throughput_rps": 269.8,
+          "duration_s": 4.915,
+          "throughput_rps": 406.9,
           "latency_ms": {
-            "p50": 85.2,
-            "p95": 333.3,
-            "p99": 513.2,
-            "max": 828.7
+            "p50": 57.0,
+            "p95": 185.2,
+            "p99": 457.8,
+            "max": 789.9
           },
           "errors": 500,
           "error_rate": 0.25,
@@ -98,13 +98,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 7.906,
-          "throughput_rps": 253.0,
+          "duration_s": 8.974,
+          "throughput_rps": 222.9,
           "latency_ms": {
-            "p50": 70.5,
-            "p95": 394.1,
-            "p99": 720.2,
-            "max": 1883.9
+            "p50": 84.2,
+            "p95": 451.5,
+            "p99": 770.9,
+            "max": 1683.1
           },
           "errors": 500,
           "error_rate": 0.25,
@@ -126,14 +126,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 269.8,
+        "throughput_rps": 222.9,
         "throughput_rps_range": [
-          253.0,
-          331.3
+          114.6,
+          406.9
         ],
-        "p50": 70.5,
-        "p95": 333.3,
-        "p99": 513.2,
+        "p50": 84.2,
+        "p95": 451.5,
+        "p99": 770.9,
         "error_rate": 0.25,
         "upstream_calls_total": 2000,
         "fallbacks": 0,
@@ -149,13 +149,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 24.535,
-          "throughput_rps": 81.5,
+          "duration_s": 24.299,
+          "throughput_rps": 82.3,
           "latency_ms": {
-            "p50": 285.6,
-            "p95": 1163.3,
-            "p99": 1753.7,
-            "max": 2540.5
+            "p50": 214.3,
+            "p95": 1293.4,
+            "p99": 2361.7,
+            "max": 4491.3
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -183,13 +183,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 18.123,
-          "throughput_rps": 110.4,
+          "duration_s": 6.601,
+          "throughput_rps": 303.0,
           "latency_ms": {
-            "p50": 198.3,
-            "p95": 786.0,
-            "p99": 1305.8,
-            "max": 1779.3
+            "p50": 62.4,
+            "p95": 255.8,
+            "p99": 475.1,
+            "max": 1087.4
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -217,13 +217,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 5.368,
-          "throughput_rps": 372.6,
+          "duration_s": 5.272,
+          "throughput_rps": 379.4,
           "latency_ms": {
-            "p50": 56.7,
-            "p95": 156.9,
-            "p99": 303.9,
-            "max": 503.8
+            "p50": 58.9,
+            "p95": 157.1,
+            "p99": 205.8,
+            "max": 316.3
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -247,14 +247,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 110.4,
+        "throughput_rps": 303.0,
         "throughput_rps_range": [
-          81.5,
-          372.6
+          82.3,
+          379.4
         ],
-        "p50": 198.3,
-        "p95": 786.0,
-        "p99": 1305.8,
+        "p50": 62.4,
+        "p95": 255.8,
+        "p99": 475.1,
         "error_rate": 0.0,
         "upstream_calls_total": 2500,
         "fallbacks": 500,
@@ -270,13 +270,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.061,
-          "throughput_rps": 330.0,
+          "duration_s": 6.421,
+          "throughput_rps": 311.5,
           "latency_ms": {
-            "p50": 52.9,
-            "p95": 337.5,
-            "p99": 622.8,
-            "max": 1204.6
+            "p50": 64.8,
+            "p95": 348.9,
+            "p99": 602.2,
+            "max": 1251.5
           },
           "errors": 66,
           "error_rate": 0.033,
@@ -304,13 +304,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.512,
-          "throughput_rps": 307.1,
+          "duration_s": 6.37,
+          "throughput_rps": 314.0,
           "latency_ms": {
-            "p50": 55.7,
-            "p95": 380.5,
-            "p99": 637.9,
-            "max": 1252.2
+            "p50": 61.3,
+            "p95": 349.2,
+            "p99": 547.9,
+            "max": 932.0
           },
           "errors": 66,
           "error_rate": 0.033,
@@ -338,13 +338,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.397,
-          "throughput_rps": 312.6,
+          "duration_s": 6.527,
+          "throughput_rps": 306.4,
           "latency_ms": {
-            "p50": 55.3,
-            "p95": 370.2,
-            "p99": 748.8,
-            "max": 1320.8
+            "p50": 61.1,
+            "p95": 355.1,
+            "p99": 692.9,
+            "max": 1063.8
           },
           "errors": 66,
           "error_rate": 0.033,
@@ -368,14 +368,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 312.6,
+        "throughput_rps": 311.5,
         "throughput_rps_range": [
-          307.1,
-          330.0
+          306.4,
+          314.0
         ],
-        "p50": 55.3,
-        "p95": 370.2,
-        "p99": 637.9,
+        "p50": 61.3,
+        "p95": 349.2,
+        "p99": 602.2,
         "error_rate": 0.033,
         "upstream_calls_total": 266,
         "fallbacks": 0,
@@ -391,13 +391,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.375,
-          "throughput_rps": 313.7,
+          "duration_s": 9.969,
+          "throughput_rps": 200.6,
           "latency_ms": {
-            "p50": 56.3,
-            "p95": 342.4,
-            "p99": 609.4,
-            "max": 1218.2
+            "p50": 75.8,
+            "p95": 595.2,
+            "p99": 1058.1,
+            "max": 1867.9
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -426,13 +426,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.82,
-          "throughput_rps": 293.3,
+          "duration_s": 20.197,
+          "throughput_rps": 99.0,
           "latency_ms": {
-            "p50": 56.6,
-            "p95": 365.1,
-            "p99": 737.1,
-            "max": 1230.8
+            "p50": 157.2,
+            "p95": 1152.4,
+            "p99": 2130.2,
+            "max": 5078.0
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -461,13 +461,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.588,
-          "throughput_rps": 303.6,
+          "duration_s": 16.78,
+          "throughput_rps": 119.2,
           "latency_ms": {
-            "p50": 56.2,
-            "p95": 367.9,
-            "p99": 611.9,
-            "max": 1199.7
+            "p50": 135.9,
+            "p95": 979.6,
+            "p99": 1909.0,
+            "max": 3834.9
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -492,14 +492,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 303.6,
+        "throughput_rps": 119.2,
         "throughput_rps_range": [
-          293.3,
-          313.7
+          99.0,
+          200.6
         ],
-        "p50": 56.3,
-        "p95": 365.1,
-        "p99": 611.9,
+        "p50": 135.9,
+        "p95": 979.6,
+        "p99": 1909.0,
         "error_rate": 0.0,
         "upstream_calls_total": 250,
         "fallbacks": 50,
@@ -515,13 +515,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 4.791,
-          "throughput_rps": 417.4,
+          "duration_s": 5.582,
+          "throughput_rps": 358.3,
           "latency_ms": {
-            "p50": 65.2,
-            "p95": 141.7,
-            "p99": 326.3,
-            "max": 522.5
+            "p50": 73.5,
+            "p95": 201.5,
+            "p99": 248.8,
+            "max": 387.0
           },
           "errors": 500,
           "error_rate": 0.25,
@@ -547,13 +547,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 5.089,
-          "throughput_rps": 393.0,
+          "duration_s": 5.078,
+          "throughput_rps": 393.9,
           "latency_ms": {
-            "p50": 65.3,
-            "p95": 161.5,
-            "p99": 351.2,
-            "max": 570.3
+            "p50": 71.9,
+            "p95": 118.8,
+            "p99": 343.0,
+            "max": 718.7
           },
           "errors": 500,
           "error_rate": 0.25,
@@ -579,13 +579,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 5.053,
-          "throughput_rps": 395.8,
+          "duration_s": 4.568,
+          "throughput_rps": 437.8,
           "latency_ms": {
-            "p50": 65.6,
-            "p95": 170.6,
-            "p99": 308.3,
-            "max": 519.8
+            "p50": 69.8,
+            "p95": 91.4,
+            "p99": 121.5,
+            "max": 133.8
           },
           "errors": 500,
           "error_rate": 0.25,
@@ -607,14 +607,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 395.8,
+        "throughput_rps": 393.9,
         "throughput_rps_range": [
-          393.0,
-          417.4
+          358.3,
+          437.8
         ],
-        "p50": 65.3,
-        "p95": 161.5,
-        "p99": 326.3,
+        "p50": 71.9,
+        "p95": 118.8,
+        "p99": 248.8,
         "error_rate": 0.25,
         "upstream_calls_total": 2000,
         "fallbacks": 0,
@@ -630,13 +630,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.661,
-          "throughput_rps": 300.3,
+          "duration_s": 5.955,
+          "throughput_rps": 335.9,
           "latency_ms": {
-            "p50": 67.6,
-            "p95": 254.0,
-            "p99": 385.7,
-            "max": 463.4
+            "p50": 74.7,
+            "p95": 168.5,
+            "p99": 183.4,
+            "max": 240.0
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -664,13 +664,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 5.617,
-          "throughput_rps": 356.1,
+          "duration_s": 5.876,
+          "throughput_rps": 340.4,
           "latency_ms": {
-            "p50": 67.1,
-            "p95": 161.2,
-            "p99": 171.2,
-            "max": 269.0
+            "p50": 73.0,
+            "p95": 167.2,
+            "p99": 184.4,
+            "max": 239.2
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -698,13 +698,13 @@
           "primary_failure_rate": 0.25,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 5.919,
-          "throughput_rps": 337.9,
+          "duration_s": 5.889,
+          "throughput_rps": 339.6,
           "latency_ms": {
-            "p50": 67.1,
-            "p95": 165.1,
-            "p99": 288.6,
-            "max": 435.0
+            "p50": 72.8,
+            "p95": 165.9,
+            "p99": 178.2,
+            "max": 230.7
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -728,14 +728,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 337.9,
+        "throughput_rps": 339.6,
         "throughput_rps_range": [
-          300.3,
-          356.1
+          335.9,
+          340.4
         ],
-        "p50": 67.1,
-        "p95": 165.1,
-        "p99": 288.6,
+        "p50": 73.0,
+        "p95": 167.2,
+        "p99": 183.4,
         "error_rate": 0.0,
         "upstream_calls_total": 2500,
         "fallbacks": 500,
@@ -751,13 +751,13 @@
           "primary_failure_rate": 1.0,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 9.232,
-          "throughput_rps": 216.6,
+          "duration_s": 8.701,
+          "throughput_rps": 229.9,
           "latency_ms": {
-            "p50": 137.1,
-            "p95": 201.9,
-            "p99": 463.2,
-            "max": 899.3
+            "p50": 136.5,
+            "p95": 161.9,
+            "p99": 195.9,
+            "max": 215.1
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -785,13 +785,13 @@
           "primary_failure_rate": 1.0,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 11.253,
-          "throughput_rps": 177.7,
+          "duration_s": 8.796,
+          "throughput_rps": 227.4,
           "latency_ms": {
-            "p50": 143.4,
-            "p95": 396.1,
-            "p99": 687.4,
-            "max": 1165.3
+            "p50": 138.1,
+            "p95": 165.4,
+            "p99": 208.9,
+            "max": 231.4
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -819,13 +819,13 @@
           "primary_failure_rate": 1.0,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 11.261,
-          "throughput_rps": 177.6,
+          "duration_s": 8.625,
+          "throughput_rps": 231.9,
           "latency_ms": {
-            "p50": 145.3,
-            "p95": 376.6,
-            "p99": 483.8,
-            "max": 863.7
+            "p50": 135.7,
+            "p95": 160.4,
+            "p99": 197.0,
+            "max": 242.1
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -849,14 +849,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 177.7,
+        "throughput_rps": 229.9,
         "throughput_rps_range": [
-          177.6,
-          216.6
+          227.4,
+          231.9
         ],
-        "p50": 143.4,
-        "p95": 376.6,
-        "p99": 483.8,
+        "p50": 136.5,
+        "p95": 161.9,
+        "p99": 197.0,
         "error_rate": 0.0,
         "upstream_calls_total": 4000,
         "fallbacks": 2000,
@@ -872,13 +872,13 @@
           "primary_failure_rate": 1.0,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 6.187,
-          "throughput_rps": 323.3,
+          "duration_s": 4.142,
+          "throughput_rps": 482.8,
           "latency_ms": {
-            "p50": 60.4,
-            "p95": 287.8,
-            "p99": 468.4,
-            "max": 925.3
+            "p50": 60.6,
+            "p95": 89.3,
+            "p99": 220.0,
+            "max": 248.6
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -907,13 +907,13 @@
           "primary_failure_rate": 1.0,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 4.616,
-          "throughput_rps": 433.3,
+          "duration_s": 4.25,
+          "throughput_rps": 470.6,
           "latency_ms": {
-            "p50": 61.2,
-            "p95": 129.1,
-            "p99": 300.5,
-            "max": 449.7
+            "p50": 61.4,
+            "p95": 92.6,
+            "p99": 199.1,
+            "max": 247.5
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -942,13 +942,13 @@
           "primary_failure_rate": 1.0,
           "requests": 2000,
           "concurrency": 32,
-          "duration_s": 4.57,
-          "throughput_rps": 437.7,
+          "duration_s": 4.251,
+          "throughput_rps": 470.5,
           "latency_ms": {
-            "p50": 61.0,
-            "p95": 158.2,
-            "p99": 247.7,
-            "max": 300.8
+            "p50": 62.2,
+            "p95": 91.1,
+            "p99": 218.4,
+            "max": 259.7
           },
           "errors": 0,
           "error_rate": 0.0,
@@ -973,14 +973,14 @@
         }
       ],
       "median": {
-        "throughput_rps": 433.3,
+        "throughput_rps": 470.6,
         "throughput_rps_range": [
-          323.3,
-          437.7
+          470.5,
+          482.8
         ],
-        "p50": 61.0,
-        "p95": 158.2,
-        "p99": 300.5,
+        "p50": 61.4,
+        "p95": 91.1,
+        "p99": 218.4,
         "error_rate": 0.0,
         "upstream_calls_total": 2032,
         "fallbacks": 2000,
