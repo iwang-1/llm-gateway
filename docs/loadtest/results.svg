@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 332" width="900" height="332" role="img" aria-label="Bar chart of client error rate and upstream calls for each load test scenario" font-family="system-ui,-apple-system,Segoe UI,sans-serif">
 <rect width="900" height="332" rx="8" fill="#fcfcfb" stroke="#e1e0d9"/>
 <text x="20" y="28" font-size="16" fill="#0b0b0b" text-anchor="start" font-weight="600">Load test: 2,000 requests per scenario</text>
-<text x="20" y="48" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">Primary model fails 25% of calls (100% in the last two rows). Median of 3 runs, fake upstream, recorded 2026-12-14.</text>
+<text x="20" y="48" font-size="12" fill="#52514e" text-anchor="start" font-weight="400">Primary model fails 25% of calls (100% in the last two rows). Median of 3 runs, fake upstream, recorded 2026-12-18.</text>
 <text x="238" y="96" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">baseline</text>
 <text x="238" y="126" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">fallback</text>
 <text x="238" y="156" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="400">cache</text>

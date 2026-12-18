@@ -23,13 +23,13 @@ and fails if the sequence changes.
 - **Failover:** with the primary failing 25% of calls, client errors went from
   **25.00% to 0.00%** over 2,000 requests, for 500 extra upstream calls.
 - **Circuit breaker:** with the primary fully down, upstream calls fell from
-  **4,000 to 2,032** for 2,000 requests. Median throughput went from 229.9 to
-  470.6 requests/s.
+  **4,000 to 2,032** for 2,000 requests. Median throughput went from 167.1 to
+  349.2 requests/s.
 - **Cache:** 200 distinct prompts over 2,000 requests gave **1,800 hits** and
   250 upstream calls.
 - **Cold burst:** 32 identical requests across four app instances cost **1 call**
   to each model with shared cache fill, against 32 without it.
-- **Tests:** 130 pass, including the Redis 7 and Postgres 16 variants. CI sets
+- **Tests:** 183 pass, including the Redis 7 and Postgres 16 variants. CI sets
   `REQUIRE_SERVICES=1`, so those cannot silently skip.
 
 ## Architecture
@@ -74,6 +74,17 @@ The breaker is per model, with state in Redis so all workers share it. It is off
 - `breaker_threshold` retryable failures within `breaker_window` seconds open it for `breaker_cooldown` seconds.
 - After the cooldown, one more failure re-opens it and a success clears the count.
 - 4xx responses other than 429 are not counted.
+
+### When Redis or Postgres fail
+
+| Dependency | What the gateway does |
+|---|---|
+| Redis (down, or silent past `redis_timeout`, default 1 s) | Cache, breaker and rate limit switch off for that request. The call still reaches the provider, is billed once, and answers `x-gateway-cache: bypass`. Responses history is not saved, so a later `previous_response_id` gets 503. |
+| Postgres, key lookup or usage summary | 503. Nothing can be authorized, so no provider is called. |
+| Postgres, usage write after a provider call | The response is returned. The lost row is logged and counted in `gateway_dependency_errors_total{kind="usage_log"}`. |
+
+The rate limiter fails open: while Redis is down there is no requests-per-minute
+limit. Budgets live in Postgres and still apply.
 
 ### Stream completion
 
@@ -157,6 +168,13 @@ Calling `create_app(...)` directly takes the same settings as arguments, with th
 | `POST /v1/messages` | Anthropic Messages. Claude models pass through unchanged, other models go through the OpenAI path. Not streamed (400). |
 | `GET /v1/usage/summary` | Read-only. Per requested model: requests, tokens, cost, p50 and p95 latency, a latency histogram, cache hits and misses, fallback count. Query `since` (inclusive) and `until` (exclusive), ISO 8601 or a bare date (midnight UTC). A key sees its own rows, the admin key sees all. |
 
+Operations: `GET /healthz` returns Postgres and Redis reachability (503 only when
+Postgres is down). `GET /metrics` returns Prometheus text for this process:
+request counts and durations per endpoint and status, upstream attempts per
+model, cache outcomes, fallback responses, absorbed dependency errors and, when
+the breaker is on, `gateway_breaker_open` per model. With `ADMIN_KEY` set, the
+metrics bearer must match it.
+
 Responses carry `x-gateway-served-by`, `x-gateway-attempts` and `x-gateway-cache` (`hit`, `miss`, `coalesced`, `bypass` or `none`). `Cache-Control: no-cache` skips the cache for one request.
 
 ## Correctness evidence
@@ -188,6 +206,9 @@ one chunk.
 | Backoff stays inside the exponential cap, honours `Retry-After`, is capped at `backoff_max`, ignores an unparseable header, never sleeps after the last try | `test_backoff_*`, `test_retry_after_*`, `test_no_sleep_*` |
 | Breaker opens at the threshold, skips the model, ignores client errors, resets on success, forgets failures outside the window, half-open probe, all-open still tries the primary, applies to streams | `test_breaker_*` |
 | `llm_bridge.main` run as a real uvicorn process with a fake upstream process, key creation script, fallback, cache hit, streaming and usage summary over HTTP | `tests/test_main.py` |
+| Malformed bodies (bad JSON, missing `model`, empty or wrong-typed `messages`/`input`) get 400 and never reach a provider. A provider's 200 that is not JSON or lacks `choices` is a retryable 502 | `tests/test_hardening.py` |
+| Redis down or hung: requests are served once, billed once, failover still works, the limiter fails open, features resume when Redis returns. Postgres down gives 503, and a failed usage write keeps the response | `tests/test_outages.py` |
+| `/metrics` counts match what happened, including the breaker gauge and admin-key protection | `tests/test_metrics.py` |
 | An empty `OPENAI_API_KEY` sends no `Authorization` header (an empty bearer was an illegal header and surfaced as a 502; found by `test_main.py`) | `test_no_openai_key_*` |
 
 ## Benchmarks
@@ -204,20 +225,20 @@ three runs. See the [raw data](docs/loadtest/results.json) and
 
 | Scenario | Req/s (min-max) | p50 ms | p95 ms | p99 ms | Error rate | Upstream calls | Fallbacks | Cache hits |
 |---|---|---|---|---|---|---|---|---|
-| baseline (no fallback, no cache) | 222.9 (114.6-406.9) | 84.2 | 451.5 | 770.9 | 25.00% | 2000 | 0 | 0 |
-| fallback | 303.0 (82.3-379.4) | 62.4 | 255.8 | 475.1 | 0.00% | 2500 | 500 | 0 |
-| cache | 311.5 (306.4-314.0) | 61.3 | 349.2 | 602.2 | 3.30% | 266 | 0 | 1734 |
-| fallback + cache | 119.2 (99.0-200.6) | 135.9 | 979.6 | 1909.0 | 0.00% | 250 | 50 | 1800 |
-| stream, no fallback | 393.9 (358.3-437.8) | 71.9 | 118.8 | 248.8 | 25.00% | 2000 | 0 | 0 |
-| stream, fallback | 339.6 (335.9-340.4) | 73.0 | 167.2 | 183.4 | 0.00% | 2500 | 500 | 0 |
-| primary down, fallback | 229.9 (227.4-231.9) | 136.5 | 161.9 | 197.0 | 0.00% | 4000 | 2000 | 0 |
-| primary down, fallback + breaker | 470.6 (470.5-482.8) | 61.4 | 91.1 | 218.4 | 0.00% | 2032 | 2000 | 0 |
+| baseline (no fallback, no cache) | 299.6 (229.8-305.5) | 81.5 | 223.3 | 445.8 | 25.00% | 2000 | 0 | 0 |
+| fallback | 163.0 (161.0-391.4) | 147.3 | 518.3 | 765.5 | 0.00% | 2500 | 500 | 0 |
+| cache | 278.4 (273.8-303.6) | 63.9 | 385.3 | 708.4 | 3.30% | 266 | 0 | 1734 |
+| fallback + cache | 286.6 (264.9-308.2) | 56.5 | 410.8 | 697.5 | 0.00% | 250 | 50 | 1800 |
+| stream, no fallback | 362.6 (342.1-394.7) | 82.6 | 116.2 | 271.6 | 25.00% | 2000 | 0 | 0 |
+| stream, fallback | 270.0 (254.8-321.9) | 95.5 | 203.1 | 325.2 | 0.00% | 2500 | 500 | 0 |
+| primary down, fallback | 167.1 (165.1-188.8) | 151.1 | 445.8 | 670.7 | 0.00% | 4000 | 2000 | 0 |
+| primary down, fallback + breaker | 349.2 (333.7-352.5) | 75.2 | 166.3 | 401.7 | 0.00% | 2032 | 2000 | 0 |
 
 - Error rates and call, fallback and hit counts are exact and repeat.
 - The cache-only row keeps 3.30% errors: 66 misses hit a failing primary call,
   and failures are never cached.
-- Throughput and latency vary with the laptop. The baseline row ranges from
-  114.6 to 406.9 requests/s across its own runs, so do not read baseline against
+- Throughput and latency vary with the laptop. The fallback row ranges from
+  161.0 to 391.4 requests/s across its own runs, so do not read baseline against
   fallback as a cost or a gain.
 - The breaker comparison holds in every run: the slowest run with it beat the
   fastest without it.
@@ -261,7 +282,9 @@ scripts/with-services.sh python -m scripts.burst
 - The breaker is per model, not per virtual key, and is checked before each request without a lock, so a burst can overshoot the threshold slightly.
 - `Retry-After` can lengthen a sleep only up to `backoff_max`; a longer value is not waited out, the gateway moves to the next model after `backoff_max`.
 - A model with no configured fallback is not retried on itself.
-- Rate limiting is a fixed 60 second window in Redis, not sliding. The budget check reads the sum of the key's usage rows on every request, which grows with log size (no rollups).
+- Rate limiting is a fixed 60 second window in Redis, not sliding, and fails open when Redis is down. The budget check reads the sum of the key's usage rows on every request, which grows with log size (no rollups).
+- Metrics are per process and in memory, so run a scrape per worker. There is no dashboard.
+- The budget check and the usage write are separate steps, so concurrent requests can overshoot a budget by the cost of the requests in flight.
 - The price table in `store.py` is illustrative.
 - Latency histogram and p50/p95 include cache hits.
 - The load test uses one worker and the burst runs four app instances in one process. No TLS, no admin API for keys beyond `scripts/create_key.py`, no deployment setup.
