@@ -83,6 +83,10 @@ class Flaky:
             raise httpx.ReadTimeout("scripted", request=request)
         if step == "down":
             raise httpx.ConnectError("scripted", request=request)
+        if step == "garbage":  # 200 with a body that is not JSON
+            return httpx.Response(200, text="<html>gateway welcome page</html>")
+        if step == "empty":  # 200 with valid JSON that has none of the expected fields
+            return httpx.Response(200, json={})
         if step == "cut":  # 200 and one good chunk, then the connection dies
             return httpx.Response(200, stream=Cut(model))
         if step != "ok":  # "429:2" = status 429 with Retry-After: 2

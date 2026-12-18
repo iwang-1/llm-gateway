@@ -34,6 +34,24 @@ def parse_ts(v: str | None):
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+async def read_body(req: Request, field="messages") -> dict:
+    """Parse and check the part of a request body the gateway itself relies on; anything else is the provider's to judge."""
+    try:
+        b = await req.json()
+    except ValueError:
+        raise HTTPException(400, "body must be JSON") from None
+    if not isinstance(b, dict):
+        raise HTTPException(400, "body must be a JSON object")
+    if not isinstance(b.get("model"), str) or not b["model"]:
+        raise HTTPException(400, "model must be a non-empty string")
+    v = b.get(field)
+    if isinstance(v, str) and field == "input" and v:
+        return b
+    if not isinstance(v, list) or not v or not all(isinstance(m, dict) for m in v):
+        raise HTTPException(400, f"{field} must be a non-empty list of objects")
+    return b
+
+
 def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key="", openai_key="", http=None,
                fallbacks: dict | None = None, max_attempts=2, cache_ttl=0, upstream_timeout=30.0,
                admin_key="", backoff_base=0.05, backoff_max=2.0, breaker_threshold=0, breaker_window=30,
@@ -80,7 +98,13 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
     def ok(r):
         if r.status_code >= 400:
             raise Upstream(r.status_code, r.text, retry_after_s(r.headers.get("retry-after")))
-        return r.json()
+        try:
+            j = r.json()
+        except ValueError:
+            j = None
+        if not isinstance(j, dict):  # a 200 that is not a JSON object is a broken upstream, not a client error
+            raise Upstream(502, "upstream returned a body that is not a JSON object")
+        return j
 
     async def post_anthropic(body):
         return ok(await http.post(anthropic_url + "/v1/messages", json=body, timeout=upstream_timeout,
@@ -89,12 +113,16 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
     async def chat_call(req: dict, model: str):
         """One upstream attempt on `model` for an OpenAI-shaped request; returns (openai_json, provider, tokens_in, tokens_out)."""
         req = {**req, "model": model}
-        if model.startswith("claude"):
-            out, provider = T.anthropic_to_openai(await post_anthropic(T.openai_to_anthropic(req))), "anthropic"
-        else:
-            out, provider = ok(await http.post(openai_url + "/v1/chat/completions", json=req, timeout=upstream_timeout,
-                                               headers=oai_headers)), "openai"
-        u = out.get("usage", {})
+        try:
+            if model.startswith("claude"):
+                out, provider = T.anthropic_to_openai(await post_anthropic(T.openai_to_anthropic(req))), "anthropic"
+            else:
+                out, provider = ok(await http.post(openai_url + "/v1/chat/completions", json=req, timeout=upstream_timeout,
+                                                   headers=oai_headers)), "openai"
+            out["choices"][0]["message"]
+            u = out.get("usage") or {}
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise Upstream(502, "upstream response is missing expected fields") from None
         return out, provider, u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
 
     def delay(n, wait):
@@ -181,7 +209,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
     @app.post("/v1/chat/completions")
     async def chat(req: Request, authorization: str | None = Header(None), cache_control: str | None = Header(None)):
         key = await auth(authorization)
-        body = await req.json()
+        body = await read_body(req)
         if body.get("stream"):
             gen, meta = await serve_stream(key, body, no_cache(cache_control))
             return StreamingResponse(gen, media_type="text/event-stream", headers=hdrs(meta))
@@ -264,7 +292,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
                        cache_control: str | None = Header(None)):
         """Anthropic-shaped front door: accept Messages requests, serve any provider."""
         key = await auth(authorization or ("Bearer " + (x_api_key or "")))
-        a = await req.json()
+        a = await read_body(req)
         if a.get("stream"):
             raise HTTPException(400, "streaming is only supported on /v1/chat/completions")
         oa = {"model": a["model"], "max_tokens": a.get("max_tokens"), "messages":
@@ -273,7 +301,9 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         async def call(m):
             if m.startswith("claude"):  # native passthrough keeps everything Anthropic-specific
                 j = await post_anthropic({**a, "model": m})
-                u = j.get("usage", {})
+                if not isinstance(j.get("content"), list):
+                    raise Upstream(502, "upstream response is missing expected fields")
+                u = j.get("usage") or {}
                 return j, "anthropic", u.get("input_tokens", 0), u.get("output_tokens", 0)
             out, provider, pin, pout = await chat_call(oa, m)
             c = out["choices"][0]["message"]["content"] or ""
@@ -287,7 +317,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
     async def responses(req: Request, authorization: str | None = Header(None), cache_control: str | None = Header(None)):
         """Responses API on any provider: previous_response_id history lives in Redis for non-OpenAI backends."""
         key = await auth(authorization)
-        b = await req.json()
+        b = await read_body(req, "input")
         if b.get("stream"):
             raise HTTPException(400, "streaming is only supported on /v1/chat/completions")
         history = []

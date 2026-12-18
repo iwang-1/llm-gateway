@@ -240,5 +240,5 @@ async def test_no_openai_key_sends_no_authorization_header():
     app = create_app(store, "http://up", "http://up", openai_key="", http=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gw") as c:
         assert (await c.post("/v1/chat/completions", headers={"Authorization": "Bearer k"},
-                             json={"model": "gpt-x", "messages": []})).status_code == 200
+                             json={"model": "gpt-x", "messages": [{"role": "user", "content": "x"}]})).status_code == 200
     assert seen == [None]
