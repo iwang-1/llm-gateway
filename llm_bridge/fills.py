@@ -2,6 +2,7 @@
 import asyncio
 from typing import NamedTuple
 import uuid
+from redis.exceptions import RedisError
 
 
 class Fill(NamedTuple):
@@ -82,4 +83,7 @@ class CacheFills:
         finally:
             # On failure release the lease without caching an error. An
             # expired owner can neither overwrite nor unlock a newer fill.
-            await self.store.finish_fill(key, owner, value, self.ttl)
+            try:
+                await self.store.finish_fill(key, owner, value, self.ttl)
+            except RedisError:
+                pass  # the lease expires on its own; never replace a finished answer with an error

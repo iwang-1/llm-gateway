@@ -19,6 +19,7 @@ class MemoryStore(Store):
         self.keys, self.log = {}, []
 
     async def start(self): pass
+    async def ping_pg(self): pass
     async def close(self): await self.r.aclose()
 
     async def create_key(self, key, owner, rpm=60, budget=10):

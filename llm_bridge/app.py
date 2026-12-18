@@ -1,12 +1,17 @@
-import asyncio, hmac, json, random, time, uuid
+import asyncio, hmac, json, logging, random, time, uuid
+from collections import Counter
 from datetime import datetime, timezone
-import httpx
+import httpx, psycopg
+from redis.exceptions import RedisError
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from .store import Store, hash_key
 from .fills import CacheFills, FillTimeout
 from .streaming import chat_events, StreamFailure
 from . import translate as T
+
+
+log = logging.getLogger("llm_bridge")
 
 
 class Upstream(Exception):
@@ -52,6 +57,13 @@ async def read_body(req: Request, field="messages") -> dict:
     return b
 
 
+DOWN = object()  # marks a Redis call that failed, as opposed to a cache miss
+BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10)  # request duration histogram, seconds
+
+
+def esc(v): return str(v).replace("\\", "\\\\").replace('"', '\\"')
+
+
 def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key="", openai_key="", http=None,
                fallbacks: dict | None = None, max_attempts=2, cache_ttl=0, upstream_timeout=30.0,
                admin_key="", backoff_base=0.05, backoff_max=2.0, breaker_threshold=0, breaker_window=30,
@@ -66,6 +78,52 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
     if fill_lease <= 0 or max_attempts < 1 or cache_ttl < 0:
         raise ValueError("fill_lease and max_attempts must be positive and cache_ttl nonnegative")
     app = FastAPI()
+    errors = app.state.errors = Counter()  # dependency failures the gateway absorbed, by kind
+
+    stats = app.state.stats = {"requests": Counter(), "latency": {}, "cache": Counter(), "attempts": Counter(), "fallbacks": 0}
+
+    @app.middleware("http")
+    async def count_requests(request: Request, call_next):
+        t0, status = time.monotonic(), 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:  # duration is time to the response headers, so a stream counts until its first byte
+            route = request.scope.get("route")
+            path = route.path if route else "unmatched"
+            stats["requests"][(path, status)] += 1
+            h = stats["latency"].setdefault(path, [[0] * len(BUCKETS), 0, 0.0])
+            d = time.monotonic() - t0
+            for i, b in enumerate(BUCKETS):
+                h[0][i] += d <= b
+            h[1] += 1; h[2] += d
+
+    async def soft(aw, default=None, kind="redis"):
+        """Cache, breaker and rate limit are optional features: if Redis fails the request goes on without them."""
+        try:
+            return await aw
+        except RedisError as e:
+            errors[kind] += 1
+            log.warning("redis unavailable (%s): %s", kind, type(e).__name__)
+            return default
+
+    async def record(*a, **k):
+        """The provider call already happened and cost money: a failed usage write must not fail the response."""
+        try:
+            await store.log_usage(*a, **k)
+        except psycopg.Error as e:
+            errors["usage_log"] += 1
+            log.error("usage row lost: %s", type(e).__name__)
+
+    @app.exception_handler(psycopg.Error)
+    async def _pg_down(request, exc):
+        return JSONResponse({"detail": "key and usage store unavailable"}, 503)
+
+    @app.exception_handler(RedisError)
+    async def _redis_down(request, exc):
+        return JSONResponse({"detail": "session store unavailable"}, 503)
+
     fills = CacheFills(store, cache_ttl, fill_lease)
     http = http or httpx.AsyncClient(timeout=60)
     fallbacks = fallbacks or {}
@@ -87,7 +145,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         if not limit:
             return key
         _, rpm, budget = row
-        if not await store.allow(key, rpm):
+        if not await soft(store.allow(key, rpm), True, "rate_limit"):  # fail open: budgets still cap spend
             raise HTTPException(429, "rate limit exceeded")
         if await store.spent(key) >= float(budget):
             raise HTTPException(402, "budget exhausted")
@@ -133,14 +191,16 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         """Try model, then its fallbacks, at most max_attempts times. Returns (attempt result, model that answered, tries)."""
         cands = [model] + fallbacks.get(model, [])
         if breaker_threshold:  # skip models whose breaker is open; if all are open, try the primary so it can recover
-            cands = [m for m in cands if not await store.breaker_open(m)] or cands[:1]
+            cands = [m for m in cands if not await soft(store.breaker_open(m), False, "breaker")] or cands[:1]
         cands, last = cands[:max_attempts], None
         for n, m in enumerate(cands, 1):
             wait = None
+            stats["attempts"][(m, "error")] += 1  # corrected to "ok" below if the attempt succeeds
             try:
                 res = await attempt(m)
+                stats["attempts"][(m, "error")] -= 1; stats["attempts"][(m, "ok")] += 1
                 if breaker_threshold:
-                    await store.breaker_ok(m)
+                    await soft(store.breaker_ok(m), kind="breaker")
                 return res, m, n
             except Upstream as e:
                 last, wait = HTTPException(e.status, e.text), e.retry_after
@@ -151,7 +211,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
             except httpx.TransportError:
                 last = HTTPException(502, "upstream unreachable")
             if breaker_threshold:
-                await store.breaker_fail(m, breaker_threshold, breaker_window, breaker_cooldown)
+                await soft(store.breaker_fail(m, breaker_threshold, breaker_window, breaker_cooldown), kind="breaker")
             if n < len(cands):
                 await sleep(delay(n, wait))
         raise last
@@ -166,8 +226,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
 
         async def load():
             (out, provider, pin, pout), served, attempts = await failover(model, call)
-            await store.log_usage(key, model, provider, pin, pout, elapsed(),
-                                  served_model=served, cache="miss" if cache else None)
+            await record(key, model, provider, pin, pout, elapsed(), served_model=served, cache="miss" if cache else None)
             return {"out": out, "provider": provider, "served": served}, attempts
 
         if not cache:
@@ -180,20 +239,27 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
                     value, attempts, status = await fills.run(ck, load)
                 except FillTimeout:
                     raise HTTPException(504, "timed out waiting for cache fill") from None
-            else:
-                value = await store.cache_get(ck)
-                if value is None:
+                except RedisError:  # raised before the provider was called, so calling it now cannot double-bill
+                    errors["cache"] += 1
                     value, attempts = await load()
-                    await store.cache_set(ck, value, cache_ttl)
-                    status = "miss"
+                    status = "bypass"
+            else:
+                value = await soft(store.cache_get(ck), DOWN, "cache")
+                if value is None or value is DOWN:
+                    status = "bypass" if value is DOWN else "miss"
+                    value, attempts = await load()
+                    if status == "miss":
+                        await soft(store.cache_set(ck, value, cache_ttl), kind="cache")
                 else:
                     status, attempts = "hit", 0
-            if status != "miss":
-                await store.log_usage(key, model, value["provider"], 0, 0, elapsed(),
+            if status not in ("miss", "bypass"):
+                await record(key, model, value["provider"], 0, 0, elapsed(),
                                       served_model=value["served"], cache=status)
         return value["out"], {"cache": status, "served": value["served"], "attempts": attempts}
 
     def hdrs(meta):
+        stats["cache"][meta["cache"] or "none"] += 1
+        stats["fallbacks"] += meta["attempts"] > 1
         return {"x-gateway-cache": meta["cache"] or "none", "x-gateway-served-by": meta["served"],
                 "x-gateway-attempts": str(meta["attempts"])}
 
@@ -244,9 +310,9 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         ck = None
         if cache_ttl and not bypass:
             ck = "cache:" + hash_key(json.dumps([hash_key(key), req], sort_keys=True))
-            hit = await store.cache_get(ck)
+            hit = await soft(store.cache_get(ck), kind="cache")
             if hit:
-                await store.log_usage(key, model, hit["provider"], 0, 0, int((time.time() - t0) * 1000),
+                await record(key, model, hit["provider"], 0, 0, int((time.time() - t0) * 1000),
                                       served_model=hit["served"], cache="hit")
 
                 async def replay():
@@ -275,16 +341,16 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
                     yield c
             except (httpx.HTTPError, httpx.StreamError, StreamFailure) as e:
                 if breaker_threshold:
-                    await store.breaker_fail(m, breaker_threshold, breaker_window, breaker_cooldown)
+                    await soft(store.breaker_fail(m, breaker_threshold, breaker_window, breaker_cooldown), kind="breaker")
                 msg = {"error": {"type": "upstream_error", "message": f"upstream stream failed after the first chunk: {type(e).__name__}"}}
                 yield "data: " + json.dumps(msg) + "\n\n"  # no [DONE]: the client can tell the stream is incomplete
                 return
             finally:
                 await gen.aclose()
-            await store.log_usage(key, model, provider, usage.get("in", 0), usage.get("out", 0),
+            await record(key, model, provider, usage.get("in", 0), usage.get("out", 0),
                                   int((time.time() - t0) * 1000), served_model=m, cache="miss" if ck else None)
             if ck:
-                await store.cache_set(ck, {"chunks": chunks, "provider": provider, "served": m}, cache_ttl)
+                await soft(store.cache_set(ck, {"chunks": chunks, "provider": provider, "served": m}, cache_ttl), kind="cache")
         return body(), {"cache": "miss" if ck else ("bypass" if bypass else None), "served": m, "attempts": attempts}
 
     @app.post("/v1/messages")
@@ -333,7 +399,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         out, meta = await complete_meta(key, creq, no_cache(cache_control))
         m = out["choices"][0]["message"]
         rid = "resp_" + uuid.uuid4().hex
-        await store.save_session(rid, msgs + [m])
+        await soft(store.save_session(rid, msgs + [m]), kind="session")  # the answer is paid for; a later previous_response_id will 404
         output = []
         if m.get("content"):
             output.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": m["content"]}]})
@@ -354,6 +420,43 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         if admin_key and hmac.compare_digest(bearer, admin_key):
             return {"rows": await store.usage_summary(None, *t)}
         return {"rows": await store.usage_summary(await auth(authorization, limit=False), *t)}
+
+    @app.get("/healthz")
+    async def healthz():
+        """Liveness plus dependency reachability; 503 when Postgres is down (no request can be authorized without it)."""
+        redis_ok = await soft(store.ping_redis(), False, "health")
+        try:
+            await store.ping_pg()
+        except psycopg.Error:
+            return JSONResponse({"postgres": False, "redis": redis_ok}, 503)
+        return {"postgres": True, "redis": redis_ok}
+
+    @app.get("/metrics")
+    async def metrics(authorization: str | None = Header(None)):
+        """Prometheus text format, per process. With admin_key set the bearer must match it."""
+        if admin_key and not hmac.compare_digest((authorization or "").removeprefix("Bearer ").strip(), admin_key):
+            raise HTTPException(401, "admin key required")
+        out = ["# TYPE gateway_requests_total counter"]
+        out += [f'gateway_requests_total{{endpoint="{esc(p)}",status="{c}"}} {n}' for (p, c), n in sorted(stats["requests"].items())]
+        out.append("# TYPE gateway_request_duration_seconds histogram")
+        for p, (b, n, total) in sorted(stats["latency"].items()):
+            out += [f'gateway_request_duration_seconds_bucket{{endpoint="{esc(p)}",le="{le}"}} {v}' for le, v in zip(BUCKETS, b)]
+            out += [f'gateway_request_duration_seconds_bucket{{endpoint="{esc(p)}",le="+Inf"}} {n}',
+                    f'gateway_request_duration_seconds_sum{{endpoint="{esc(p)}"}} {total:.6f}',
+                    f'gateway_request_duration_seconds_count{{endpoint="{esc(p)}"}} {n}']
+        out.append("# TYPE gateway_upstream_attempts_total counter")
+        out += [f'gateway_upstream_attempts_total{{model="{esc(m)}",result="{r}"}} {n}' for (m, r), n in sorted(stats["attempts"].items()) if n]
+        out.append("# TYPE gateway_cache_responses_total counter")
+        out += [f'gateway_cache_responses_total{{outcome="{o}"}} {n}' for o, n in sorted(stats["cache"].items())]
+        out += ["# TYPE gateway_fallback_responses_total counter", f"gateway_fallback_responses_total {stats['fallbacks']}",
+                "# TYPE gateway_dependency_errors_total counter"]
+        out += [f'gateway_dependency_errors_total{{kind="{k}"}} {n}' for k, n in sorted(errors.items())]
+        if breaker_threshold:
+            models = sorted({m for k, v in fallbacks.items() for m in [k, *v]})
+            out.append("# TYPE gateway_breaker_open gauge")
+            for m in models:
+                out.append(f'gateway_breaker_open{{model="{esc(m)}"}} {int(await soft(store.breaker_open(m), False, "breaker"))}')
+        return PlainTextResponse("\n".join(out) + "\n", media_type="text/plain; version=0.0.4")
 
     app.state.complete = complete
     return app

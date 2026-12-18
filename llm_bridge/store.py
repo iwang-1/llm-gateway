@@ -63,9 +63,12 @@ def cost(model: str, pin: int, pout: int) -> float:
 
 
 class Store:
-    def __init__(self, redis_url, pg_dsn, pg_pool=10):
-        self.r = aioredis.from_url(redis_url, decode_responses=True)
-        self.pool = AsyncConnectionPool(pg_dsn, min_size=1, max_size=pg_pool, open=False, kwargs={"autocommit": True})
+    def __init__(self, redis_url, pg_dsn, pg_pool=10, redis_timeout=1.0):
+        """redis_timeout bounds every Redis connect and command: a hung Redis must cost a second, not a request."""
+        self.r = aioredis.from_url(redis_url, decode_responses=True, socket_timeout=redis_timeout,
+                                   socket_connect_timeout=redis_timeout)
+        self.pool = AsyncConnectionPool(pg_dsn, min_size=1, max_size=pg_pool, open=False, timeout=5,
+                                        kwargs={"autocommit": True})
 
     async def sql(self, query, params=()):
         """Run one statement on a pooled connection; returns all rows for a SELECT, else None."""
@@ -114,6 +117,11 @@ class Store:
         """Per (virtual key, requested model) totals; key=None means every key. since inclusive, until exclusive (datetimes)."""
         kh = hash_key(key) if key else None
         return [summary_row(*r) for r in await self.sql(SUMMARY_SQL, (kh, kh, since, since, until, until))]
+
+    async def ping_pg(self): await self.sql("SELECT 1")
+
+    async def ping_redis(self) -> bool:
+        return bool(await self.r.ping())
 
     # per-model circuit breaker (shared across workers through Redis)
     async def breaker_open(self, model) -> bool:
