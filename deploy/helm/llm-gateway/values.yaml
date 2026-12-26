@@ -1,0 +1,8 @@
+image: {repository: llm-gateway, tag: "1.0", pullPolicy: IfNotPresent}
+replicas: 2
+# Secret with keys REDIS_URL and DATABASE_URL, and optionally ANTHROPIC_API_KEY, OPENAI_API_KEY, ADMIN_KEY
+secretName: llm-gateway
+env: {}            # e.g. {OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"}
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {memory: 512Mi}

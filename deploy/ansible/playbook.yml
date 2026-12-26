@@ -1,0 +1,46 @@
+# ansible-playbook -i <inventory> deploy/ansible/playbook.yml -e redis_url=... -e database_url=...
+- name: Run the LLM gateway under systemd
+  hosts: all
+  become: true
+  vars:
+    app_dir: /opt/llm-gateway
+    port: 8000
+  tasks:
+    - name: Install Python
+      ansible.builtin.apt: {name: [python3, python3-venv], update_cache: true}
+    - name: Create the service user
+      ansible.builtin.user: {name: llmgw, system: true, shell: /usr/sbin/nologin}
+    - name: Create the application directory
+      ansible.builtin.file: {path: "{{ app_dir }}", state: directory, mode: "0755"}
+    - name: Copy the code
+      ansible.builtin.copy: {src: "{{ playbook_dir }}/../../{{ item }}", dest: "{{ app_dir }}/", mode: "0644", directory_mode: "0755"}
+      loop: [llm_bridge, requirements.txt]
+      notify: Restart gateway
+    - name: Install dependencies
+      ansible.builtin.pip: {requirements: "{{ app_dir }}/requirements.txt", virtualenv: "{{ app_dir }}/venv", virtualenv_command: python3 -m venv}
+      notify: Restart gateway
+    - name: Write settings
+      ansible.builtin.copy:
+        dest: /etc/llm-gateway.env
+        mode: "0600"
+        content: |
+          REDIS_URL={{ redis_url }}
+          DATABASE_URL={{ database_url }}
+      no_log: true
+      notify: Restart gateway
+    - name: Install the unit
+      ansible.builtin.template: {src: llm-gateway.service.j2, dest: /etc/systemd/system/llm-gateway.service, mode: "0644"}
+      notify: Restart gateway
+    - name: Enable and start
+      ansible.builtin.systemd_service: {name: llm-gateway, enabled: true, state: started, daemon_reload: true}
+    - name: Restart now if anything changed
+      ansible.builtin.meta: flush_handlers
+    - name: Wait until it answers healthy
+      ansible.builtin.uri: {url: "http://127.0.0.1:{{ port }}/healthz"}
+      register: health
+      until: health.status == 200
+      retries: 20
+      delay: 2
+  handlers:
+    - name: Restart gateway
+      ansible.builtin.systemd_service: {name: llm-gateway, state: restarted, daemon_reload: true}

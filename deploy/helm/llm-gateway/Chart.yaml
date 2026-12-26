@@ -1,0 +1,5 @@
+apiVersion: v2
+name: llm-gateway
+description: LLM gateway behind a Service, with Redis and Postgres supplied by the cluster owner
+version: 0.1.0
+appVersion: "1.0"

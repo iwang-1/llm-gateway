@@ -1,0 +1,17 @@
+[Unit]
+Description=LLM gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=llmgw
+WorkingDirectory={{ app_dir }}
+EnvironmentFile=/etc/llm-gateway.env
+ExecStart={{ app_dir }}/venv/bin/uvicorn llm_bridge.main:app --host 127.0.0.1 --port {{ port }}
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

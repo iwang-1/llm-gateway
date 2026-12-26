@@ -1,0 +1,4 @@
+*
+!requirements.txt
+!llm_bridge/**
+**/__pycache__

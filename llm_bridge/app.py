@@ -5,6 +5,7 @@ import httpx, psycopg
 from redis.exceptions import RedisError
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from opentelemetry import trace
 from .store import Store, hash_key
 from .fills import CacheFills, FillTimeout
 from .streaming import chat_events, StreamFailure
@@ -12,6 +13,7 @@ from . import translate as T
 
 
 log = logging.getLogger("llm_bridge")
+tracer = trace.get_tracer("llm_bridge")  # no-op until telemetry.setup installs a provider
 
 
 class Upstream(Exception):
@@ -68,7 +70,7 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
                fallbacks: dict | None = None, max_attempts=2, cache_ttl=0, upstream_timeout=30.0,
                admin_key="", backoff_base=0.05, backoff_max=2.0, breaker_threshold=0, breaker_window=30,
                breaker_cooldown=30, sleep=asyncio.sleep, rng=random.Random(),
-               coalesce=True, fill_lease=90) -> FastAPI:
+               coalesce=True, fill_lease=90, publisher=None) -> FastAPI:
     """fallbacks: {model: [fallback models]}; max_attempts bounds tries per request (primary included).
     Between tries the gateway waits a full-jitter backoff (uniform up to backoff_base * 2^(try-1), capped at backoff_max),
     or the upstream's Retry-After if that is longer, never more than backoff_max.
@@ -115,6 +117,12 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
         except psycopg.Error as e:
             errors["usage_log"] += 1
             log.error("usage row lost: %s", type(e).__name__)
+        if publisher:  # no prompt, completion or key material leaves the gateway, only the key's hash
+            key, model, provider, pin, pout, latency_ms = a
+            served = k.get("served_model") or model
+            publisher.publish({"id": uuid.uuid4().hex, "ts": datetime.now(timezone.utc).isoformat(), "key_hash": hash_key(key),
+                               "model": model, "served_model": served, "provider": provider, "prompt_tokens": pin,
+                               "completion_tokens": pout, "latency_ms": latency_ms, "cache": k.get("cache")})
 
     @app.exception_handler(psycopg.Error)
     async def _pg_down(request, exc):
@@ -134,6 +142,8 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
     @app.on_event("shutdown")
     async def _d():
         await fills.close()
+        if publisher:
+            publisher.close()
         await store.close()
         await http.aclose()
 
@@ -197,7 +207,14 @@ def create_app(store: Store, anthropic_url: str, openai_url: str, anthropic_key=
             wait = None
             stats["attempts"][(m, "error")] += 1  # corrected to "ok" below if the attempt succeeds
             try:
-                res = await attempt(m)
+                # exception text can carry the provider's response body, so only its type goes on the span
+                with tracer.start_as_current_span("upstream.attempt", record_exception=False, set_status_on_exception=False,
+                                                  attributes={"llm.model": m, "llm.attempt": n}) as span:
+                    try:
+                        res = await attempt(m)
+                    except Exception as e:
+                        span.set_status(trace.StatusCode.ERROR, type(e).__name__)
+                        raise
                 stats["attempts"][(m, "error")] -= 1; stats["attempts"][(m, "ok")] += 1
                 if breaker_threshold:
                     await soft(store.breaker_ok(m), kind="breaker")
