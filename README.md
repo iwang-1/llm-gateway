@@ -156,6 +156,7 @@ To point it at real providers instead, set `OPENAI_BASE_URL`, `OPENAI_API_KEY`, 
 | `FILL_LEASE_SECONDS` | 90 | Redis lease and maximum contention wait, in seconds |
 | `UPSTREAM_TIMEOUT` | 30 | Seconds per upstream call |
 | `ADMIN_KEY` | none | Bearer that may read every key's usage |
+| `MAX_UPSTREAM_CONNECTIONS` | 200 | Connections to providers per process |
 
 Calling `create_app(...)` directly takes the same settings as arguments, with the cache and breaker off unless set.
 
@@ -166,7 +167,11 @@ Calling `create_app(...)` directly takes the same settings as arguments, with th
 | `POST /v1/chat/completions` | OpenAI chat. `claude*` models are translated to Anthropic and back. Streaming supported for every model. |
 | `POST /v1/responses` | OpenAI Responses API on any provider. `previous_response_id` history is kept in Redis. Not streamed (400 if `stream` is set). |
 | `POST /v1/messages` | Anthropic Messages. Claude models pass through unchanged, other models go through the OpenAI path. Not streamed (400). |
-| `GET /v1/usage/summary` | Read-only. Per requested model: requests, tokens, cost, p50 and p95 latency, a latency histogram, cache hits and misses, fallback count. Query `since` (inclusive) and `until` (exclusive), ISO 8601 or a bare date (midnight UTC). A key sees its own rows, the admin key sees all. |
+| `GET /v1/usage/summary` | Read-only. Per requested model: requests, tokens, cost, p50 and p95 latency, a latency histogram, cache hits, misses and coalesced, fallback count. Query `since` (inclusive) and `until` (exclusive), ISO 8601 or a bare date (midnight UTC). A key sees its own rows, the admin key sees all. |
+
+Send the virtual key as `Authorization: Bearer <key>`; `/v1/messages` also
+accepts `x-api-key`, as Anthropic clients send it. An unknown key gets 401, a key
+over its requests per minute 429, and a spent budget 402.
 
 Operations: `GET /healthz` returns Postgres and Redis reachability (503 only when
 Postgres is down). `GET /metrics` returns Prometheus text for this process:
@@ -176,6 +181,9 @@ the breaker is on, `gateway_breaker_open` per model. With `ADMIN_KEY` set, the
 metrics bearer must match it.
 
 Responses carry `x-gateway-served-by`, `x-gateway-attempts` and `x-gateway-cache` (`hit`, `miss`, `coalesced`, `bypass` or `none`). `Cache-Control: no-cache` skips the cache for one request.
+
+`llm_bridge/mcp.py` is a library, not an endpoint: an MCP client (bearer or OAuth
+client credentials) and a tool-calling loop that can run on `app.state.complete`.
 
 ## Correctness evidence
 
@@ -278,6 +286,7 @@ scripts/with-services.sh python -m scripts.burst
 
 - Never run against a real Anthropic or OpenAI API. Error shapes, `Retry-After` formats (only the seconds form is read) and streaming events are those of the fakes and of the documented formats.
 - Streaming works on `/v1/chat/completions` only. A stream that fails after its first chunk is not retried, not logged and not cached. Token usage for a Claude stream comes from `message_start` and `message_delta` events.
+- Translation is partial. Toward Claude, only text content, tools, `temperature` and `max_tokens` (default 1024) are carried over. `/v1/messages` to a non-Claude model forwards `system`, `messages` and `max_tokens` and returns text only. `/v1/responses` uses `input`, `instructions` (first turn only), `max_output_tokens` and function tools.
 - The cache keys include the translated request, model and virtual key. JSON object field order is normalized. Array order and wording matter. Answers to non-zero-temperature requests are replayed as they were. Cache hits are logged with 0 tokens, so budgets are not charged.
 - The breaker is per model, not per virtual key, and is checked before each request without a lock, so a burst can overshoot the threshold slightly.
 - `Retry-After` can lengthen a sleep only up to `backoff_max`; a longer value is not waited out, the gateway moves to the next model after `backoff_max`.
