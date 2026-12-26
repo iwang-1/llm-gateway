@@ -10,7 +10,7 @@ QUEUE = "/queue/llm.usage"
 
 class UsagePublisher:
     def __init__(self, host, port=61613, user="admin", password="admin", max_backlog=1000):
-        self.conn = stomp.Connection([(host, port)], reconnect_attempts_max=1, timeout=5)
+        self.conn = stomp.Connection12([(host, port)], reconnect_attempts_max=1, timeout=5)
         self.login = (user, password)
         self.pool = ThreadPoolExecutor(1)  # one thread owns the connection
         self.max_backlog, self.dropped = max_backlog, 0

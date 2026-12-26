@@ -78,7 +78,10 @@ class Store:
 
     async def start(self):
         await self.pool.open(wait=True)
-        await self.sql(SCHEMA)
+        # CREATE ... IF NOT EXISTS still collides when replicas start together on an empty database, so take turns
+        async with self.pool.connection() as c, c.transaction():
+            await c.execute("SELECT pg_advisory_xact_lock(hashtext('llm_bridge.schema'))")
+            await c.execute(SCHEMA)
 
     async def close(self):
         await self.r.aclose()

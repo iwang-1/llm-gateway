@@ -32,7 +32,7 @@ class Listener(stomp.ConnectionListener):
 def main(env=os.environ):
     coll, es = sinks.mongo(env), sinks.elastic(env)
     sinks.ensure_index(es)
-    conn = stomp.Connection([(env.get("ACTIVEMQ_HOST", "localhost"), int(env.get("ACTIVEMQ_PORT", "61613")))])
+    conn = stomp.Connection12([(env.get("ACTIVEMQ_HOST", "localhost"), int(env.get("ACTIVEMQ_PORT", "61613")))])
     listener = Listener(conn, coll, es)
     conn.set_listener("", listener)
     conn.connect(env.get("ACTIVEMQ_USER", "admin"), env.get("ACTIVEMQ_PASSWORD", "admin"), wait=True)
