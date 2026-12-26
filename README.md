@@ -29,7 +29,7 @@ and fails if the sequence changes.
   250 upstream calls.
 - **Cold burst:** 32 identical requests across four app instances cost **1 call**
   to each model with shared cache fill, against 32 without it.
-- **Tests:** 183 pass, including the Redis 7 and Postgres 16 variants. CI sets
+- **Tests:** 189 pass, including the Redis 7 and Postgres 16 variants. CI sets
   `REQUIRE_SERVICES=1`, so those cannot silently skip.
 
 ## Architecture
@@ -184,6 +184,32 @@ Responses carry `x-gateway-served-by`, `x-gateway-attempts` and `x-gateway-cache
 
 `llm_bridge/mcp.py` is a library, not an endpoint: an MCP client (bearer or OAuth
 client credentials) and a tool-calling loop that can run on `app.state.complete`.
+
+## Tracing, dashboard and console
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` and every request is traced with OpenTelemetry, one `upstream.attempt` span per
+try, so a failover shows up as two spans. Span attributes hold model names and attempt numbers, not prompts, keys or
+provider error text. Set `ACTIVEMQ_HOST` and each usage row is also published to an ActiveMQ queue; `console/consumer.py`
+stores the events in MongoDB, indexes them in Elasticsearch and `console/api.py` serves a small Vue page over both.
+A broker outage drops events and never slows a request.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
+pip install -r requirements.txt -r console/requirements.txt
+(cd console/web && npm ci && npm run build)
+python scripts/e2e_console.py    # fake upstream; checks MongoDB, Elasticsearch, Tempo, Prometheus and Grafana
+```
+
+Grafana is on port 3000 (dashboard "LLM Gateway"). The console has no login: keep it on localhost.
+
+## Deploy
+
+- `Dockerfile` and `deploy/helm/llm-gateway`: Kubernetes, with Redis, Postgres and a Secret supplied by you.
+- `deploy/ansible/playbook.yml`: a single Ubuntu host, run by systemd as an unprivileged user.
+- `Jenkinsfile`: install, test, lint the chart.
+
+The chart was installed on a local kind cluster and the playbook run twice (second run changed nothing) in a systemd
+container. Neither has run in production.
 
 ## Correctness evidence
 
